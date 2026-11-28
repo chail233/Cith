@@ -164,8 +164,8 @@ function createWindow(): void {
         event.preventDefault()
         win.hide()
     })
-    win.on('enter-full-screen', () => win.webContents.send('window:full-screen', true))
-    win.on('leave-full-screen', () => win.webContents.send('window:full-screen', false))
+    win.on('maximize', () => win.webContents.send('window:maximized', true))
+    win.on('unmaximize', () => win.webContents.send('window:maximized', false))
 
     // 外部链接交给系统浏览器，不在应用内开新窗口
     win.webContents.setWindowOpenHandler(({ url }) => {
@@ -217,11 +217,13 @@ app.whenReady().then(() => {
     ipcMain.handle('app:get-version', () => app.getVersion())
     ipcMain.on('window:minimize', (event) => BrowserWindow.fromWebContents(event.sender)?.minimize())
     ipcMain.on('window:close', (event) => BrowserWindow.fromWebContents(event.sender)?.close())
-    ipcMain.on('window:toggle-full-screen', (event) => {
+    ipcMain.on('window:toggle-maximize', (event) => {
         const win = BrowserWindow.fromWebContents(event.sender)
-        if (win) win.setFullScreen(!win.isFullScreen())
+        if (!win) return
+        if (win.isMaximized()) win.unmaximize()
+        else win.maximize()
     })
-    ipcMain.handle('window:get-full-screen', (event) => BrowserWindow.fromWebContents(event.sender)?.isFullScreen() ?? false)
+    ipcMain.handle('window:get-maximized', (event) => BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false)
     ipcMain.handle('settings:get', () => loadSettings())
     ipcMain.handle('settings:save', (_e, raw: unknown) => {
         const wasAutoDownloadEnabled = loadSettings().autoDownloadUpdates

@@ -62,13 +62,13 @@ export type AbortRequest = { userId: string; conversationId?: string }
 export const desktopApi = {
     getVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),
     minimizeWindow: (): void => ipcRenderer.send('window:minimize'),
-    toggleWindowFullScreen: (): void => ipcRenderer.send('window:toggle-full-screen'),
+    toggleWindowMaximize: (): void => ipcRenderer.send('window:toggle-maximize'),
     closeWindow: (): void => ipcRenderer.send('window:close'),
-    getWindowFullScreen: (): Promise<boolean> => ipcRenderer.invoke('window:get-full-screen'),
-    onWindowFullScreen: (cb: (fullScreen: boolean) => void): (() => void) => {
-        const listener = (_e: IpcRendererEvent, fullScreen: boolean): void => cb(fullScreen)
-        ipcRenderer.on('window:full-screen', listener)
-        return () => ipcRenderer.removeListener('window:full-screen', listener)
+    getWindowMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:get-maximized'),
+    onWindowMaximized: (cb: (maximized: boolean) => void): (() => void) => {
+        const listener = (_e: IpcRendererEvent, maximized: boolean): void => cb(maximized)
+        ipcRenderer.on('window:maximized', listener)
+        return () => ipcRenderer.removeListener('window:maximized', listener)
     },
     getUpdateState: (): Promise<DesktopUpdateState> => ipcRenderer.invoke('app:update-state'),
     onUpdateStatus: (cb: (state: DesktopUpdateState) => void): (() => void) => {
