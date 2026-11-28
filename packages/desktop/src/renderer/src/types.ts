@@ -25,7 +25,7 @@ export type MediaSegmentData = {
 export type VoiceSegmentData = MediaSegmentData & { text?: string }
 
 export type Segment =
-    | { type: 'text'; data: { text: string } }
+    | { type: 'text'; data: { text: string; format?: 'markdown' } }
     | { type: 'image'; data: MediaSegmentData }
     | { type: 'file'; data: MediaSegmentData }
     | { type: 'voice'; data: VoiceSegmentData }

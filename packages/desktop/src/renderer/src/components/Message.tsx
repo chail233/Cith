@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { Avatar } from './Avatar'
 import type { UiSettings } from '../../../shared/settings'
 import type { ChatMessage, MediaSegmentData, VoiceSegmentData } from '../types'
@@ -16,6 +18,37 @@ function renderText(text: string) {
     )
 }
 
+function MarkdownText({ text }: { text: string }) {
+    const id = useId()
+    return (
+        <div className="msg-text msg-markdown">
+            <Markdown
+                remarkPlugins={[remarkGfm]}
+                remarkRehypeOptions={{ clobberPrefix: id }}
+                urlTransform={(url, key) => /^https?:\/\//i.test(url) || (key === 'href' && url.startsWith('#')) ? url : undefined}
+                components={{
+                    a: ({ href, children }) => {
+                        if (!href) return <span>{children}</span>
+                        if (href.startsWith('#')) return <a href={href}>{children}</a>
+                        return <a href={href} target="_blank" rel="noreferrer" onClick={(event) => {
+                            const open = window.desktop?.openExternal
+                            if (!open) return
+                            event.preventDefault()
+                            void open(href)
+                        }}>{children}</a>
+                    },
+                    img: ({ src, alt, title }) => src
+                        ? <img className="msg-img" src={src} alt={alt ?? ''} title={title} loading="lazy" referrerPolicy="no-referrer" />
+                        : <>{alt}</>,
+                    table: ({ children }) => <div className="msg-markdown-table"><table>{children}</table></div>,
+                }}
+            >
+                {text}
+            </Markdown>
+        </div>
+    )
+}
+
 export function Message({ msg, settings }: { msg: ChatMessage; settings: UiSettings }) {
     return (
         <div className={`msg ${msg.role}${settings.chatBubbles ? ' bubbled' : ''}`}>
@@ -27,6 +60,7 @@ export function Message({ msg, settings }: { msg: ChatMessage; settings: UiSetti
             <div className="msg-segs">
                 {msg.segments.map((seg, i) => {
                     if (seg.type === 'text') {
+                        if (seg.data.format === 'markdown') return <MarkdownText key={i} text={seg.data.text} />
                         return (
                             <div key={i} className="msg-text">
                                 {seg.data.text

@@ -35,11 +35,11 @@ export interface ReplyTool {
     execute: (param: unknown, ctx?: ToolContext) => Promise<ReplyToolResult>;
 }
 
-/**
- * 按能力集生成发言工具
- * @param caps 适配器声明支持的消息段能力；为空时退化为「只会报错」的工具，避免整条对话链崩掉
- */
-export function buildReplyTool(caps: ReplySegmentCap[]): ReplyTool {
+
+export function buildReplyTool(
+    caps: ReplySegmentCap[],
+    segmentDescription = "不要用纯文本输出代替。一次调用可以携带多条消息段，按数组顺序依次发出，借分段模拟真人连发的节奏。",
+): ReplyTool {
     if (caps.length === 0) {
         logger.error("适配器未声明任何消息段能力，发言工具不可用");
     }
@@ -51,8 +51,8 @@ export function buildReplyTool(caps: ReplySegmentCap[]): ReplyTool {
             name: REPLY_TOOL_NAME,
             description:
                 "对外发言的唯一方式：要发消息就调用本工具，"
-                + "不要用纯文本输出代替。一次调用可以携带多条消息段，按数组顺序依次发出，"
-                + "借分段模拟真人连发的节奏。传空数组表示不发送消息。"
+                + segmentDescription
+                + "传空数组表示不发送消息。"
                 + "发言后默认继续循环，发送最终回复时和 finish_turn 同轮调用。收敛轮会自动结束。",
             parameters: {
                 type: "object",

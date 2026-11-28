@@ -103,7 +103,8 @@ function toSegment(raw: unknown): Segment | null {
     const data = (typeof seg.data === 'object' && seg.data !== null ? seg.data : {}) as Record<string, unknown>
 
     if (seg.type === 'text') {
-        return typeof data.text === 'string' ? { type: 'text', data: { text: data.text } } : null
+        if (typeof data.text !== 'string') return null
+        return { type: 'text', data: { text: data.text, ...(data.format === 'markdown' ? { format: 'markdown' } : {}) } }
     }
     if (seg.type === 'image' || seg.type === 'file' || seg.type === 'voice') {
         const media = toMedia(data.media)

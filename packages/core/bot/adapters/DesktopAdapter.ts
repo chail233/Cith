@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import BaseAdapter from "./BaseAdapter.ts";
+import config from "../../config.js";
 import type { CtxEvent, MessageSegment, Space, ToolExecutionEvent } from "../../types/index.ts";
 import { FINISH_TURN_TOOL_NAME } from "../../agent/tools/finish-turn.ts";
 import logger from "../../utils/logger.js";
@@ -8,10 +9,16 @@ import { mediaBasename, normalizeMedia, resolveSendablePath } from "../../utils/
 import { encodeDesktopFrame } from "../../utils/desktop-frame.ts";
 import { WebSocket } from "ws";
 import { fileCap, imageCap, textCap, voiceCap } from "./reply-segment-caps.ts";
-import type { ReplyDelivery, ReplySegmentCap } from "./reply-tool.ts";
+import { buildReplyTool } from "./reply-tool.ts";
+import type { ReplyDelivery, ReplySegmentCap, ReplyTool } from "./reply-tool.ts";
 
 /** 桌面客户端能力：本地媒体随消息发送，网络媒体透传链接 */
-const DESKTOP_CAPS: ReplySegmentCap[] = [textCap(), imageCap(), fileCap(), voiceCap()];
+const MEDIA_CAPS = [imageCap(), fileCap(), voiceCap()];
+const DESKTOP_CAPS = [textCap(), ...MEDIA_CAPS];
+const MARKDOWN_CAPS: ReplySegmentCap[] = [{
+    ...textCap(),
+    description: "整条回复的 Markdown 正文，可使用标题、列表、代码块、表格、链接和内联网络图片。",
+}, ...MEDIA_CAPS];
 
 /** 单个本地媒体的原始字节数上限，超出跳过 */
 const MAX_SEND_BYTES = 50 * 1024 * 1024;
@@ -61,7 +68,13 @@ export default class DesktopAdapter extends BaseAdapter {
     }
 
     protected replyCapabilities(): ReplySegmentCap[] {
-        return DESKTOP_CAPS;
+        return config.desktopMarkdown === true ? MARKDOWN_CAPS : DESKTOP_CAPS;
+    }
+
+    public replyTool(): ReplyTool {
+        if (config.desktopMarkdown !== true) return super.replyTool();
+        return buildReplyTool(this.replyCapabilities(),
+            "一次调用发送一条消息。Markdown 正文放进一个 text 段，可在同一条消息中附带图片、文件和语音，也可只发附件。");
     }
 
     sendToolEvent(space: Space, event: ToolExecutionEvent): void {
@@ -78,6 +91,12 @@ export default class DesktopAdapter extends BaseAdapter {
 
     /** 发言执行（桌面语义）：单帧携带全部段直发，本地 UI 无需拟人节奏；空文本段没有展示价值，出帧前滤掉 */
     async sendReply(space: Space, acts: MessageSegment[]): Promise<ReplyDelivery> {
+        if (config.desktopMarkdown) {
+            const body = acts.filter((seg) => seg.type === "text");
+            if (body.length > 1 || body.some((seg) => typeof seg.data.text !== "string")) {
+                return { attempts: 1, failures: ["桌面 Markdown 模式只接受一个有效的正文段，请合并正文后重试"] };
+            }
+        }
         const segments = acts.filter((seg) => !(seg.type === "text" && !(seg.data.text ?? "").trim()));
         if (segments.length === 0) return { attempts: 0, failures: [] };
         if (this.ws.readyState !== WebSocket.OPEN) {
@@ -111,13 +130,14 @@ export default class DesktopAdapter extends BaseAdapter {
     }
 
     private async toFrameSegment(message: string | MessageSegment): Promise<DesktopFrameSegment | null> {
-        if (typeof message === "string") {
-            return { segment: { type: "text", data: { text: message } } };
+        if (typeof message === "string") message = { type: "text", data: { text: message } };
+        if (message.type === "text") {
+            const { format: _format, ...data } = message.data;
+            return {
+                segment: { ...message, data: config.desktopMarkdown ? { ...data, format: "markdown" } : data },
+            };
         }
         switch (message.type) {
-            case "text":
-                return { segment: message };
-
             case "image":
             case "voice":
             case "file": {

@@ -156,7 +156,7 @@ export function useBackendChat(store: ConversationsStore, userId: string) {
         return raw.flatMap((seg): Segment[] => {
             if (seg.type === 'text') {
                 const text = typeof seg.data?.text === 'string' ? seg.data.text : ''
-                return text ? [{ type: 'text', data: { text } }] : []
+                return text ? [{ type: 'text', data: { text, ...(seg.data?.format === 'markdown' ? { format: 'markdown' } : {}) } }] : []
             }
             if (!seg.data || typeof seg.data !== 'object') return []
             if (seg.type === 'image' || seg.type === 'file') {

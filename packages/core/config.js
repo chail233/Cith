@@ -30,6 +30,8 @@ const baseConfig = {
     /** 桌面客户端 WebSocket 服务端口（DesktopServer 自开 WS，鉴权与 NapCat 共用 token） */
     desktopPort: 2147,
 
+    desktopMarkdown: false,
+
     wechatStorageDir: ".wechatbot",
 
     /** 是否启动 OneBot 反向 WS 服务（QQ 接入） */

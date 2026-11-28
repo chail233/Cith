@@ -71,6 +71,64 @@
     padding: 1px 6px;
 }
 
+.msg-markdown {
+    min-width: 0;
+}
+
+.msg-markdown > * + *,
+.msg-markdown li > p + p {
+    margin-top: var(--para-gap);
+}
+
+.msg-markdown :is(ul, ol) {
+    padding-inline-start: 1.5em;
+}
+
+.msg-markdown :is(h1, h2, h3, h4, h5, h6) {
+    line-height: 1.35;
+}
+
+.msg-markdown h1 { font-size: 1.4em; }
+.msg-markdown h2 { font-size: 1.25em; }
+.msg-markdown h3 { font-size: 1.1em; }
+.msg-markdown :is(h4, h5, h6) { font-size: 1em; }
+
+.msg-markdown a {
+    text-decoration: underline;
+}
+
+.msg-markdown :is(pre, blockquote, .msg-markdown-table) {
+    background: var(--bg-3);
+    border-radius: var(--radius-s);
+}
+
+.msg-markdown :is(pre, blockquote) {
+    padding: 0.6em 0.8em;
+}
+
+.msg-markdown :is(pre, .msg-markdown-table) {
+    overflow-x: auto;
+}
+
+.msg-markdown pre code {
+    padding: 0;
+    background: none;
+}
+
+.msg-markdown table {
+    min-width: 100%;
+    border-collapse: collapse;
+    text-align: start;
+}
+
+.msg-markdown :is(th, td) {
+    padding: 0.35em 0.8em;
+}
+
+.msg-markdown :is(thead, tbody tr:nth-child(even)) {
+    background: var(--bg-2);
+}
+
 /* 图片段：随内容等比缩放，轻圆角与气泡语言一致 */
 .msg-img {
     display: block;

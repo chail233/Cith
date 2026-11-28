@@ -7,6 +7,7 @@ export type CoreDraft = {
     wsPort: string
     token: string
     desktopPort: string
+    desktopMarkdown: boolean
     enableOnebot: boolean
     enableWechat: boolean
     wechatStorageDir: string
@@ -109,6 +110,7 @@ export const CFG_GROUPS: FieldGroup[] = [
         desc: '桌面客户端的 WebSocket 服务（鉴权与 OneBot 共用 token）。',
         fields: [
             { kind: 'number', key: 'desktopPort', label: '桌面端口 (desktopPort)' },
+            { kind: 'switch', key: 'desktopMarkdown', label: 'Markdown 回复', hint: '正文以 Markdown 排版，可附带图片、文件和语音。保存后重启 Core 生效。' },
         ],
     },
     {
@@ -213,6 +215,7 @@ export function loadCoreDraft(cfg: CoreConfig): CoreDraft {
         wsPort: String(num(cfg.wsPort, 8080)),
         token: str(cfg.token, ''),
         desktopPort: String(num(cfg.desktopPort, 2147)),
+        desktopMarkdown: bool(cfg.desktopMarkdown, false),
         enableOnebot: bool(cfg.enableOnebot, true),
         enableWechat: bool(cfg.enableWechat, true),
         wechatStorageDir: str(cfg.wechatStorageDir, '.wechatbot'),
