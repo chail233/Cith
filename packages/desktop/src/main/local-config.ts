@@ -1,7 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, cpSync } from 'fs'
-import { join, resolve } from 'path'
-import { randomBytes } from 'crypto'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { dirname, join, resolve } from 'path'
+import { randomBytes, randomUUID } from 'crypto'
 import type { CoreConfig } from '../shared/core-types.ts'
+
+/** 核心约定的系统提示词路径，相对于 CITH_DATA */
+const PROMPT_REL_PATH = 'prompts/system.md'
 
 /**
  * 本地核心的配置与数据目录管理（不 import electron，便于单元测试）
@@ -55,6 +58,34 @@ function seedDir(bundleDir: string, coreDataDir: string, name: string): void {
     const to = join(coreDataDir, name)
     if (!existsSync(from) || existsSync(to)) return
     cpSync(from, to, { recursive: true })
+}
+
+export function readCorePrompt(coreDataDir: string): string {
+    try {
+        return readFileSync(join(coreDataDir, PROMPT_REL_PATH), 'utf8')
+    }
+    catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return ''
+        throw err
+    }
+}
+
+export function saveCorePrompt(coreDataDir: string, raw: unknown): string {
+    if (typeof raw !== 'string') throw new Error('提示词必须是文本')
+    const text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+    const file = join(coreDataDir, PROMPT_REL_PATH)
+    mkdirSync(dirname(file), { recursive: true })
+    // 使用独立的临时文件，避免与核心面板同时保存时互相覆盖临时内容。
+    const tmp = `${file}.${randomUUID()}.tmp`
+    try {
+        writeFileSync(tmp, text, 'utf8')
+        if (existsSync(file)) copyFileSync(file, `${file}.bak`)
+        renameSync(tmp, file)
+    }
+    finally {
+        rmSync(tmp, { force: true })
+    }
+    return text
 }
 
 export function readCoreConfig(coreDataDir: string): CoreConfig {

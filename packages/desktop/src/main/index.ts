@@ -1,11 +1,11 @@
-import { join, resolve } from 'path'
+import { dirname, join, resolve } from 'path'
 import { mkdirSync, existsSync } from 'fs'
 import { app, BrowserWindow, ipcMain, Menu, Notification, shell, Tray } from 'electron'
 import { BackendConnection } from './backend'
 import { loadSettings, saveSettings } from './settings'
 import { clearSessions, loadSessions, saveSessions } from './sessions'
 import { registerFileHandlers } from './files'
-import { ensureCoreData, readCoreConfig, resolveCorePaths, saveCoreConfig } from './local-config.ts'
+import { ensureCoreData, readCoreConfig, readCorePrompt, resolveCorePaths, saveCoreConfig, saveCorePrompt } from './local-config.ts'
 import { LocalCoreManager } from './local-core.ts'
 import { ensureNodeModules } from './node-modules-setup.ts'
 import { registerDesktopUpdates } from './updates.ts'
@@ -186,7 +186,7 @@ app.whenReady().then(() => {
     const corePaths = resolveCorePaths(app.isPackaged, process.resourcesPath, resolve(import.meta.dirname, '../../../..', 'dist'))
     coreBundleDir = corePaths.cwd
     try {
-        const created = ensureCoreData(corePaths.cwd, coreDataDir)
+        const created = ensureCoreData(dirname(corePaths.entry), coreDataDir)
         if (created) console.log('本地核心数据目录已初始化:', coreDataDir)
     }
     catch (err) {
@@ -283,6 +283,8 @@ app.whenReady().then(() => {
         }
         return saveCoreConfig(coreDataDir, raw as CoreConfig)
     })
+    ipcMain.handle('core:prompt:get', () => readCorePrompt(coreDataDir))
+    ipcMain.handle('core:prompt:save', (_e, raw: unknown) => saveCorePrompt(coreDataDir, raw))
     ipcMain.handle('core:open-config-dir', async () => {
         try {
             mkdirSync(coreDataDir, { recursive: true })

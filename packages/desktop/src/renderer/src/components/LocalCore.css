@@ -106,6 +106,39 @@
     line-height: 1.6;
 }
 
+.core-body.prompt {
+    display: flex;
+    flex-direction: column;
+}
+
+.core-prompt-editor {
+    flex: 1;
+    min-height: 160px;
+    resize: none;
+    padding: 14px 16px;
+    line-height: 1.65;
+}
+
+.core-prompt-editor:focus-visible {
+    outline: 2px solid var(--text-3);
+    outline-offset: -2px;
+    box-shadow: none;
+}
+
+.core-prompt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.core-prompt-actions .reset-btn:disabled {
+    color: var(--text-3);
+    background: var(--bg-2);
+    cursor: default;
+    transform: none;
+}
+
 /* 启动日志终端盒 */
 .core-log {
     margin-top: 8px;

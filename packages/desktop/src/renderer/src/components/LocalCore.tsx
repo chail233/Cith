@@ -38,6 +38,7 @@ function extractWechatQr(text: string, setQr: (url: string) => void): void {
 const TABS = [
     { id: 'run', label: '运行' },
     { id: 'config', label: '配置' },
+    { id: 'prompt', label: '提示词' },
     { id: 'logs', label: '日志' },
 ] as const
 
@@ -167,15 +168,18 @@ export function LocalCoreView({ settings, onSaveSettings, onClose }: Props) {
                         </button>
                     ))}
                 </nav>
-                <div className={tab === 'logs' ? 'core-body logs' : tab === 'config' ? 'core-body config' : 'core-body'} key={tab}>
-                    {tab === 'run' && (
-                        <RunTab settings={settings} onSaveSettings={onSaveSettings} status={status} onStatus={setStatus} qrImage={qrImage} />
-                    )}
-                    {tab === 'config' && (
-                        <ConfigTab draft={draft} onEdit={editCore} onSave={() => void saveConfig()} configError={configError} savedHint={savedHint} />
-                    )}
-                    {tab === 'logs' && <LogsTab logs={logs} logBoxRef={logBoxRef} />}
-                </div>
+                {tab !== 'prompt' && (
+                    <div className={`core-body ${tab}`} key={tab}>
+                        {tab === 'run' && (
+                            <RunTab settings={settings} onSaveSettings={onSaveSettings} status={status} onStatus={setStatus} qrImage={qrImage} />
+                        )}
+                        {tab === 'config' && (
+                            <ConfigTab draft={draft} onEdit={editCore} onSave={() => void saveConfig()} configError={configError} savedHint={savedHint} />
+                        )}
+                        {tab === 'logs' && <LogsTab logs={logs} logBoxRef={logBoxRef} />}
+                    </div>
+                )}
+                <PromptTab active={tab === 'prompt'} />
             </main>
         </div>
     )
@@ -375,6 +379,94 @@ function ConfigTab({ draft, onEdit, onSave, configError, savedHint }: {
                 </div>
             </div>
         </>
+    )
+}
+
+function PromptTab({ active }: { active: boolean }) {
+    const [savedText, setSavedText] = useState<string | null>(null)
+    const [draft, setDraft] = useState('')
+    const [loadingError, setLoadingError] = useState('')
+    const [saving, setSaving] = useState(false)
+    const [saveError, setSaveError] = useState('')
+    const [saved, setSaved] = useState(false)
+
+    useEffect(() => {
+        if (!active || savedText !== null || loadingError) return
+        let alive = true
+        async function load(): Promise<void> {
+            try {
+                if (!window.desktop?.getCorePrompt) throw bridgeMissing('getCorePrompt')
+                const text = await window.desktop.getCorePrompt()
+                if (!alive) return
+                setSavedText(text)
+                setDraft(text)
+            }
+            catch (err) {
+                if (alive) setLoadingError(err instanceof Error ? err.message : String(err))
+            }
+        }
+        void load()
+        return () => { alive = false }
+    }, [active, savedText, loadingError])
+
+    async function save(): Promise<void> {
+        setSaving(true)
+        setSaved(false)
+        setSaveError('')
+        try {
+            if (!window.desktop?.saveCorePrompt) throw bridgeMissing('saveCorePrompt')
+            const text = await window.desktop.saveCorePrompt(draft)
+            setSavedText(text)
+            setDraft(text)
+            setSaved(true)
+        }
+        catch (err) {
+            setSaveError(err instanceof Error ? err.message : String(err))
+        }
+        finally {
+            setSaving(false)
+        }
+    }
+
+    if (!active) return null
+    const dirty = savedText !== null && draft !== savedText
+    return (
+        <div className="core-body prompt">
+            <header className="pane-head">
+                <h2 className="pane-title"><label htmlFor="core-system-prompt">系统提示词</label></h2>
+                <p className="pane-desc" id="core-prompt-hint">编辑本地核心使用的 Markdown 提示词。保存后在下一轮对话生效，无需重启。</p>
+            </header>
+            {savedText !== null ? (
+                <>
+                    <textarea
+                        id="core-system-prompt"
+                        aria-describedby="core-prompt-hint"
+                        className="field-input core-prompt-editor"
+                        spellCheck={false}
+                        readOnly={saving}
+                        value={draft}
+                        onChange={(e) => {
+                            setDraft(e.target.value)
+                            setSaved(false)
+                            setSaveError('')
+                        }}
+                    />
+                    <div className="pane-foot core-prompt-actions">
+                        <button className="reset-btn" disabled={!dirty || saving} onClick={() => void save()}>
+                            {saving ? '正在保存…' : '保存提示词'}
+                        </button>
+                        {saveError ? <span className="field-hint failure" role="alert">保存失败：{saveError}</span> : (
+                            <span className="field-hint" role="status">{saved ? '已保存' : dirty && !saving ? '有未保存的修改' : ''}</span>
+                        )}
+                    </div>
+                </>
+            ) : loadingError ? (
+                <div className="core-prompt-actions">
+                    <span className="field-hint failure" role="alert">读取失败：{loadingError}</span>
+                    <button className="reset-btn" onClick={() => setLoadingError('')}>重试</button>
+                </div>
+            ) : <span className="field-hint" role="status">正在读取系统提示词…</span>}
+        </div>
     )
 }
 

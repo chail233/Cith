@@ -11,8 +11,10 @@ import { join, resolve } from "node:path";
 import {
     ensureCoreData,
     readCoreConfig,
+    readCorePrompt,
     resolveCorePaths,
     saveCoreConfig,
+    saveCorePrompt,
 } from "../packages/desktop/src/main/local-config.ts";
 
 /** 本次测试的临时根目录 */
@@ -82,6 +84,26 @@ test("ensureCoreData 幂等：已存在的配置与提示词不被覆盖", () =>
     assert.equal(after.chatModel, "user-model");
     assert.match(after.token, /^[0-9a-f]{24}$/);
     assert.equal(readFileSync(join(coreDataDir, "prompts", "system.md"), "utf8"), "# 用户改过的提示词");
+});
+
+test("本地系统提示词写入数据目录，可清空且保留上一版", () => {
+    const dataDir = join(tempRoot, "prompt-core");
+    const prompt = join(dataDir, "prompts", "system.md");
+    assert.equal(readCorePrompt(dataDir), "");
+    ensureCoreData(bundleDir, dataDir);
+    assert.equal(readCorePrompt(dataDir), "# 默认提示词");
+
+    assert.equal(saveCorePrompt(dataDir, "\uFEFF# 自定义\r\n正文\r\n"), "# 自定义\n正文\n");
+    assert.equal(readFileSync(prompt, "utf8"), "# 自定义\n正文\n");
+    assert.equal(readFileSync(`${prompt}.bak`, "utf8"), "# 默认提示词");
+    assert.throws(() => saveCorePrompt(dataDir, { text: "无效参数" }), /提示词必须是文本/);
+    assert.equal(readCorePrompt(dataDir), "# 自定义\n正文\n");
+
+    saveCorePrompt(dataDir, "");
+    ensureCoreData(bundleDir, dataDir);
+    assert.equal(readCorePrompt(dataDir), "");
+    assert.equal(readFileSync(`${prompt}.bak`, "utf8"), "# 自定义\n正文\n");
+    assert.equal(readCorePrompt(bundleDir), "# 默认提示词");
 });
 
 test("saveCoreConfig 深合并并原子写回（对象嵌套、无 tmp 残留）", () => {
