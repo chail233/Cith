@@ -35,6 +35,7 @@ const WRITABLE_KEYS = new Set<string>([
     "toolTimeout",
     "contextBudgetTokens",
     "chatSummaryThresholdTokens",
+    "notesMaxCount",
     "toolOutput",
 
     "githubToken",
@@ -156,6 +157,9 @@ registerAction("set_config", (params) => {
         && (Array.isArray(current) ? !Array.isArray(value) : typeof value !== typeof current);
     if (typeMismatch) {
         throw new Error(`类型不匹配：${key} 需要 ${Array.isArray(current) ? "array" : typeof current} 类型`);
+    }
+    if (key === "notesMaxCount" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) {
+        throw new Error("notesMaxCount 需要是正整数");
     }
 
     (config as Record<string, unknown>)[key] = value;

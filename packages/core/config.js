@@ -12,6 +12,8 @@ const userConfigPath = process.env.CITH_CONFIG
 /** mcpServers 里 command 的占位符：JSON 无法表达 process.execPath */
 const NODE_PLACEHOLDER = "$NODE";
 
+const DEFAULT_NOTES_MAX_COUNT = 50;
+
 /** 不参与自动持久化的键：Map 结构 / 含机器相关占位符，落盘会把本地值写死 */
 const NO_PERSIST_KEYS = new Set(["members", "mcpServers"]);
 
@@ -132,6 +134,9 @@ const baseConfig = {
 
     /** 会话快照开关：每轮结束把会话当前状态落盘 data/sessions/，重启后按需恢复 */
     enableSessionSnapshot: true,
+
+    /** 全局笔记条数上限：维护轮次用完后删除最早添加的超额笔记 */
+    notesMaxCount: DEFAULT_NOTES_MAX_COUNT,
 
     // ========== 长期记忆（rememori） ==========
 

@@ -5,8 +5,6 @@ import { resolveSrcPath } from "../utils/file-security.js";
 
 const STORE_PATH = "data/notes.json";
 
-/** 笔记条数上限：超出后拒绝新增，由模型自行删减 */
-const MAX_NOTES = 100;
 /** 单条笔记内容上限（字符），超出部分截断 */
 const MAX_NOTE_CHARS = 300;
 
@@ -122,6 +120,22 @@ export async function getNotes(): Promise<Note[]> {
     return state.notes.map((n) => ({ ...n }));
 }
 
+export async function getNoteCount(): Promise<number> {
+    await load();
+    return state.notes.length;
+}
+
+export async function trimNotes(limit: number): Promise<number> {
+    await load();
+    const excess = state.notes.length - limit;
+    if (excess <= 0) return 0;
+
+    state.notes.splice(0, excess);
+    persist();
+    await writeQueue;
+    return excess;
+}
+
 /** 渲染注入文本（与工具引用的编号一致）；空笔记返回空串 */
 export async function renderNotes(): Promise<string> {
     await load();
@@ -139,7 +153,6 @@ export async function addNote(rawContent: unknown): Promise<string> {
     await load();
     const content = normalizeContent(rawContent);
     if (!content) return "内容为空，笔记未保存";
-    if (state.notes.length >= MAX_NOTES) return `笔记已达上限（${MAX_NOTES} 条），请先用 delete_note 删除不再重要的笔记`;
     const now = new Date().toISOString();
     const note: Note = { id: `n${nextId}`, content, createdAt: now, updatedAt: now };
     nextId++;

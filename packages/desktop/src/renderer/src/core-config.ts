@@ -37,6 +37,7 @@ export type CoreDraft = {
     toolChainMaxLength: string
     contextBudgetTokens: string
     chatSummaryThresholdTokens: string
+    notesMaxCount: string
     enableLongTermMemory: boolean
     memoryStorePath: string
     memoryEmbedProvider: string
@@ -75,6 +76,7 @@ const NUMBER_RULES: Partial<Record<keyof CoreDraft, { min?: number; max?: number
     toolChainMaxLength: { int: true, min: 1 },
     contextBudgetTokens: { int: true, min: 0 },
     chatSummaryThresholdTokens: { int: true, min: 0 },
+    notesMaxCount: { int: true, min: 1, max: Number.MAX_SAFE_INTEGER },
     memoryMinSimilarity: { min: 0, max: 1 },
     memorySearchTopK: { int: true, min: 0 },
     memoryHalfLifeDays: { min: 0 },
@@ -170,8 +172,9 @@ export const CFG_GROUPS: FieldGroup[] = [
     {
         id: 'memory',
         label: '记忆',
-        desc: '长期记忆（rememori）与 embedding 召回。',
+        desc: '全局笔记、长期记忆（rememori）与 embedding 召回。',
         fields: [
+            { kind: 'number', key: 'notesMaxCount', label: '笔记条数上限 (notesMaxCount)', hint: '由模型先删减；维护轮次用完后仍超限则删除最早添加的多余笔记' },
             { kind: 'switch', key: 'enableLongTermMemory', label: '长期记忆' },
             { kind: 'text', key: 'memoryStorePath', label: '记忆文件路径 (memoryStorePath)', wide: true },
             { kind: 'option', key: 'memoryEmbedProvider', label: 'Embedding 提供方', hint: '切换提供方后已存向量全部失效，需删 .mem 重建', options: [{ value: 'ollama', label: 'Ollama' }, { value: 'openai', label: 'OpenAI 兼容' }] },
@@ -245,6 +248,7 @@ export function loadCoreDraft(cfg: CoreConfig): CoreDraft {
         toolChainMaxLength: String(num(cfg.toolChainMaxLength, 30)),
         contextBudgetTokens: String(num(cfg.contextBudgetTokens, 24000)),
         chatSummaryThresholdTokens: String(num(cfg.chatSummaryThresholdTokens, 12000)),
+        notesMaxCount: String(num(cfg.notesMaxCount, 50)),
         enableLongTermMemory: bool(cfg.enableLongTermMemory, true),
         memoryStorePath: str(cfg.memoryStorePath, 'data/rememori/memory.mem'),
         memoryEmbedProvider: cfg.memoryEmbedProvider === 'openai' ? 'openai' : 'ollama',

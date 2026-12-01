@@ -3,7 +3,7 @@ import config from "../config.js";
 import logger from "../utils/logger.js";
 import type Agent from "./Agent.ts";
 import type { ChatMessage, ToolCall, ToolContext, ToolModule } from "./types.ts";
-import { addNote, deleteNote, renderNotesBlock, updateNote } from "../services/notes-store.ts";
+import { addNote, deleteNote, getNoteCount, renderNotesBlock, trimNotes, updateNote } from "../services/notes-store.ts";
 import { readSystemPrompt } from "../services/prompt-store.ts";
 import { renderPlanBlock } from "./plan.ts";
 
@@ -14,9 +14,9 @@ const NOTES_PASS_PROMPT = [
     "请回顾这段对话，用笔记工具维护你的全局笔记：",
     "- 自我认知：对自己性格、说话与做事方式、与各成员关系的新认识；",
     "- 想亲自记住的事：承诺、约定、重要事实、经验教训；",
-    "- 已有笔记与现实不符、已经过时的、不再需要的，用 update_note 修正或 delete_note 删除。笔记维护在50条以内。",
+    "- 已有笔记与现实不符、已经过时的、不再需要的，用 update_note 修正或 delete_note 删除。",
     "笔记一条只写一件事，简洁、能脱离上下文单独理解；不要记琐碎闲聊、转瞬即逝的话题和临时的内容。",
-    "没有需要变动的内容时，不要调用任何工具，直接结束。",
+    "笔记数量符合上限且没有需要变动的内容时，不要调用任何工具，直接结束。",
 ].join("\n");
 
 export interface NoteContentParams {
@@ -156,10 +156,17 @@ export async function runNotesMaintenance(agent: Agent): Promise<void> {
     logger.info("开始笔记维护:", agent.sessionId);
 
     let calls = 0;
-    for (let depth = 0; depth < NOTE_PASS_MAX_ROUNDS; depth++) {
+    for (let round = 1; round <= NOTE_PASS_MAX_ROUNDS; round++) {
+        const count = await getNoteCount();
+        const limit = config.notesMaxCount;
+        const excess = count - limit;
+        let countPrompt = `当前有 ${count} 条全局笔记，上限为 ${limit} 条。这是第 ${round}/${NOTE_PASS_MAX_ROUNDS} 次维护请求。`;
+        if (excess > 0) {
+            countPrompt += `已超出 ${excess} 条，请优先用 delete_note 删减，直至笔记数量符合上限。`;
+        }
         const result = await callLLM({
             model: config.chatModel,
-            messages,
+            messages: [...messages, { role: "system", content: countPrompt }],
             temperature: 0.2,
             tools: noteTools.map((t) => t.definition),
         });
@@ -168,7 +175,7 @@ export async function runNotesMaintenance(agent: Agent): Promise<void> {
             return;
         }
         const toolCalls = result.message.tool_calls ?? [];
-        if (toolCalls.length === 0) break; // 模型不再调用工具 = 维护结束
+        if (toolCalls.length === 0 && await getNoteCount() <= config.notesMaxCount) break;
 
         calls += toolCalls.length;
         // 并行执行，痕迹格式与主循环 recordToolCall 落盘后的线上格式一致
@@ -180,8 +187,10 @@ export async function runNotesMaintenance(agent: Agent): Promise<void> {
         })));
         messages.push(...traces);
 
-        if (depth === NOTE_PASS_MAX_ROUNDS - 1) {
+        if (round === NOTE_PASS_MAX_ROUNDS) {
             logger.warn("笔记维护达到轮数上限，强制结束:", agent.sessionId);
+            const trimmed = await trimNotes(config.notesMaxCount);
+            if (trimmed > 0) logger.warn(`已裁剪 ${trimmed} 条超额全局笔记`);
         }
     }
     logger.info(`笔记维护完成：${calls} 次工具调用`);

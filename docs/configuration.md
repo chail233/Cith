@@ -21,6 +21,7 @@
 | `targetGroupId` / `targetUserId` | 目标群 / 用户白名单（管理员在目标会话发 `#bind` 可自动加入） |
 | `llmApiUrl` / `aiApiKey` / `chatModel` | 文本模型端点、密钥与模型名（OpenAI 兼容） |
 | `visionApiKey` / `visionModel` | 识图模型（缺省回落文本模型配置） |
+| `notesMaxCount` | 全局笔记条数上限（正整数，默认 50）。笔记维护时优先由模型删减，6 次维护请求用完后仍超限则删除最早添加的多余笔记 |
 | `enableLongTermMemory` / `memoryMaxRecords` | 长期记忆开关（默认开）与容量上限（默认 2000） |
 | `memoryEmbedProvider` / `memoryEmbedModel` | embedding 提供方（`ollama` 本地 / `openai` 兼容）与模型 |
 | `web` | 面板 API：`port`（2145）/ `path` / `token` / `logBufferSize` |

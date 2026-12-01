@@ -3,9 +3,9 @@
  *
  * 使用临时数据根验证笔记文件的创建与落盘。
  */
-import { test, after } from "node:test";
+import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,13 +13,25 @@ const dataRoot = mkdtempSync(join(tmpdir(), "cith-notes-test-"));
 const dataDir = join(dataRoot, "data");
 mkdirSync(dataDir);
 const notesFile = join(dataDir, "notes.json");
+const configFile = join(dataRoot, "config.json");
+writeFileSync(configFile, JSON.stringify({ notesMaxCount: 2, chatSummaryThresholdTokens: 1 }));
 const previousDataRoot = process.env.CITH_DATA;
+const previousConfig = process.env.CITH_CONFIG;
 process.env.CITH_DATA = dataRoot;
+process.env.CITH_CONFIG = configFile;
+let respondToMaintenance;
+mock.module("../packages/core/agent/client.ts", {
+    namedExports: { callLLM: (request) => respondToMaintenance(request) },
+});
 const { addNote, deleteNote, getNotes, renderNotes, updateNote } = await import("../packages/core/services/notes-store.ts");
+const { runNotesMaintenance } = await import("../packages/core/agent/notes.ts");
 if (previousDataRoot === undefined) delete process.env.CITH_DATA;
 else process.env.CITH_DATA = previousDataRoot;
+if (previousConfig === undefined) delete process.env.CITH_CONFIG;
+else process.env.CITH_CONFIG = previousConfig;
 
 after(() => {
+    rmSync(configFile, { force: true });
     rmSync(notesFile, { force: true });
     rmSync(`${notesFile}.tmp`, { force: true });
     rmdirSync(dataDir);
@@ -88,17 +100,47 @@ test("修改和删除笔记后落盘，已删除的编号继续递增", async ()
     assert.deepEqual(raw.notes, expected);
 });
 
-test("条数上限：超出后拒绝新增并引导删减", async () => {
-    // 补到上限（前序测试已占用若干条）
-    const fill = 100 - (await getNotes()).length;
-    for (let i = 0; i < fill; i++) {
-        const r = await addNote(`填充笔记 ${i}`);
-        assert.match(r, /^已添加/);
-    }
-    assert.equal((await getNotes()).length, 100);
-    // 排干写队列再结束，避免 after() 删文件后残余队列又把文件重建出来
-    await waitPersisted(() => JSON.parse(readFileSync(notesFile, "utf-8")).notes.length === 100);
+const maintenanceAgent = {
+    sessionId: "notes-test",
+    memory: { estimatedTokens: 2, getMidSummary: () => "", getAll: () => [] },
+    planBoard: { getActive: () => null },
+};
 
-    assert.match(await addNote("超额笔记"), /已达上限（100 条）/);
-    assert.equal((await getNotes()).length, 100);
+test("超出配置上限时由模型先选笔记删减", async () => {
+    const expected = await getNotes();
+    assert.match(await addNote("待模型删除的笔记"), /^已添加/);
+    const extra = (await getNotes()).at(-1);
+    const prompts = [];
+    respondToMaintenance = async ({ messages }) => {
+        prompts.push(messages.at(-1).content);
+        const tool_calls = prompts.length === 1
+            ? [{ id: "c1", function: { name: "delete_note", arguments: JSON.stringify({ id: extra.id }) } }]
+            : [];
+        return { message: { tool_calls } };
+    };
+
+    await runNotesMaintenance(maintenanceAgent);
+
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[0], /当前有 3 条全局笔记，上限为 2 条。.*已超出 1 条/);
+    assert.match(prompts[1], /当前有 2 条全局笔记，上限为 2 条。/);
+    assert.deepEqual(await getNotes(), expected);
+});
+
+test("模型持续未删减时，用完 6 次请求后裁剪并落盘", async () => {
+    assert.match(await addNote("保留最新添加的笔记"), /^已添加/);
+    const expected = (await getNotes()).slice(-2);
+    let rounds = 0;
+    respondToMaintenance = async ({ messages }) => {
+        rounds++;
+        assert.equal((await getNotes()).length, 3);
+        assert.match(messages.at(-1).content, /已超出 1 条/);
+        return { message: {} };
+    };
+
+    await runNotesMaintenance(maintenanceAgent);
+
+    assert.equal(rounds, 6);
+    assert.deepEqual(await getNotes(), expected);
+    assert.deepEqual(JSON.parse(readFileSync(notesFile, "utf-8")).notes, expected);
 });
