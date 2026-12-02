@@ -23,6 +23,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FINISH_TURN_TOOL_NAME } from "../packages/core/agent/tools/finish-turn.ts";
+import type { Context } from "../packages/core/types/index.ts";
 
 // ---------- 命令行参数 ----------
 
@@ -103,7 +104,9 @@ async function startServer(): Promise<number> {
         });
     });
     await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
-    return server.address().port;
+    const addr = server.address();
+    if (addr === null || typeof addr === "string") throw new Error("假端点监听失败：拿不到端口");
+    return addr.port;
 }
 
 // ---------- 命中率计算 ----------
@@ -176,7 +179,14 @@ async function runOnce(budget: number): Promise<{ rows: RoundRow[]; avg: number 
         ? JSON.stringify([replyTool.definition, ...(await getAllTools())]).length / CHARS_PER_TOKEN
         : 0;
     const agent = new Agent({ sessionId: `cache-eval:${budget}`, memory });
-    await agent.run({ adapter: { replyTool: () => replyTool, async sendReply() { return { attempts: 0, failures: [] }; } } });
+    // 只用到发言工具与发送回执两个入口，Context 与基类其余成员与本评估无关
+    const ctx = {
+        adapter: {
+            replyTool: () => replyTool,
+            async sendReply() { return { attempts: 0, failures: [] }; },
+        },
+    } as unknown as Context;
+    await agent.run(ctx);
 
     if (received.length !== ROUNDS) {
         console.log(`  ⚠ 实际收到 ${received.length} 轮请求（预期 ${ROUNDS}），结果可能不完整`);
