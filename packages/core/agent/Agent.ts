@@ -14,7 +14,7 @@ import type { SessionSnapshotData } from "./session-store.ts";
 import type { ChatRecorder } from "./recorder.js";
 import type { Context, MessageSegment } from "../types/index.ts";
 import type { ChatMessage, ToolCall, ToolContext, ToolDefinition, ToolHold, ToolCallResult } from "./types.ts";
-import type { LlmResult } from "./client.ts";
+import type { LlmResult, LlmToolChoice } from "./client.ts";
 import type { ExtensionOverviewEntry } from "./extensions/registry.ts";
 import type { ReplyTool, ReplyToolResult } from "../bot/adapters/reply-tool.ts";
 
@@ -145,24 +145,26 @@ export default class Agent {
         const toolCtx: ToolContext = { ...ctx, agent: this, signal: this.controller?.signal };
         const replyTool = resolveReplyTool(ctx.adapter);
         if (!replyTool) return "当前通道没有可用的发言工具，本轮无法回复";
-        /** 已执行的工具轮数 */
-        let toolDepth = 0;
+        let roundsSinceConvergence = 0;
+        const reportEvery = Math.max(1, Math.trunc(Number(config.toolChainConvergeRounds)) || 1);
         /** 是否已因纯文本输出纠偏重试过（只重试一次，防循环） */
         let corrected = false;
         let hasSpoken = false;
 
         while (true) {
             if (this.aborted) return this.abortedOutcome();
+            const reportDue = roundsSinceConvergence >= reportEvery;
 
             // 工作阈值守护：请求前守体积，工具痕迹累积超预算时折叠最旧的部分，避免长工具链把上下文撑爆
             this.memory.compactIfNeeded(config.contextBudgetTokens);
-            const result = await this.ask(this.availableTools(replyTool));
+            const tools = this.availableTools(replyTool);
+            const result = reportDue ? await this.askForReport(tools, replyTool) : await this.ask(tools);
             if (this.aborted) return this.abortedOutcome();
             if (typeof result === "string") return result;
 
             const calls = result.message.tool_calls ?? [];
 
-            if (calls.length === 0) {
+            if (calls.length === 0 && !reportDue) {
                 const text = (result.message.content ?? "").trim();
                 // 正文为空 = 模型选择本轮不发言：既无内容可纠偏，也没有可桥接的文本，直接收尾
                 if (text === "") return { acts: hasSpoken ? null : [] };
@@ -176,14 +178,6 @@ export default class Agent {
                 await this.sendPlain(toolCtx, text);
                 return { acts: [{ type: "text", data: { text } }] };
             }
-
-            // 工具链达到上限 → 强制收敛：只留发言工具再问一次，逼模型直接作答
-            if (toolDepth >= config.toolChainMaxLength) {
-                const outcome = await this.converge(replyTool, toolCtx);
-                if (hasSpoken && "acts" in outcome && outcome.acts?.length === 0) return { acts: null };
-                return outcome;
-            }
-            toolDepth++;
 
             // 先把普通工具跑完（并行执行），有门禁挂起则立即中断本轮
             const replyCalls = pickReplyCalls(calls, replyTool);
@@ -204,6 +198,8 @@ export default class Agent {
 
             for (const receipt of receipts) this.recordToolResult(receipt.call, receipt.output);
             if (this.aborted) return this.abortedOutcome();
+
+            roundsSinceConvergence = reportDue ? 0 : roundsSinceConvergence + 1;
 
             // 结束请求在本批工具执行和回执记录完成后生效
             if (otherCalls.some((call) => call.function.name === FINISH_TURN_TOOL_NAME)) {
@@ -259,15 +255,17 @@ export default class Agent {
      * 请求一次模型
      * @param tools 本轮可用的工具定义
      * @param instruction 追加到上下文末尾的单次请求说明
+     * @param toolChoice 强制模型必须调用的工具（不传则由模型自由选择）
      * @returns 成功返回模型结果，失败返回错误文本（调用方只需判断 string）
      */
-    private async ask(tools: ToolDefinition[], instruction?: string): Promise<LlmResult | string> {
+    private async ask(tools: ToolDefinition[], instruction?: string, toolChoice?: LlmToolChoice): Promise<LlmResult | string> {
         const messages = await this.buildMessages();
         if (instruction) messages.push({ role: "system", content: instruction });
         const result = await callLLM({
             model: config.chatModel,
             messages,
             tools,
+            toolChoice,
             signal: this.controller?.signal,
         });
         if (typeof result === "string") return result || "AI 服务无响应";
@@ -284,37 +282,13 @@ export default class Agent {
         return [replyTool.definition, ...getAllTools()];
     }
 
-    /**
-     * 工具链达到上限后的收敛请求：只留发言工具再问一次，逼模型直接作答
-     * 收敛请求失败或模型仍不说话时，本轮不发言
-     */
-    private async converge(replyTool: ReplyTool, toolCtx: ToolContext): Promise<ReplyOutcome | AbortedOutcome> {
-        if (this.aborted) return this.abortedOutcome();
-        const final = await this.ask([replyTool.definition],
-            "工具轮数已达上限，这是最后一次请求。请根据已有结果用 send_message 汇报，本轮会自动结束，无需调用 finish_turn。",
-        );
-        if (this.aborted) return this.abortedOutcome();
-        if (typeof final === "string") {
-            logger.warn("收敛请求失败，本轮不发言:", final);
-            return { acts: [] };
-        }
-        const replyCalls = pickReplyCalls(final.message.tool_calls ?? [], replyTool);
-        if (replyCalls.length > 0) {
-            // 收敛轮直接收尾，不再请求模型，回执无需写回
-            const { acts, accepted } = await this.speak(replyCalls, replyTool, toolCtx);
-            if (accepted) return { acts };
-        }
-        // 收敛轮没有纠偏预算：正文若已含答复文本，直接桥接成发言
-        const text = (final.message.content ?? "").trim();
-        if (text !== "") {
-            logger.warn("收敛请求得到纯文本，桥接发送:", this.sessionId);
-            await this.sendPlain(toolCtx, text);
-            return { acts: [{ type: "text", data: { text } }] };
-        }
-        logger.info("收敛后模型仍未发言:", this.sessionId);
-        return { acts: [] };
+    private async askForReport(tools: ToolDefinition[], replyTool: ReplyTool): Promise<LlmResult | string> {
+        const toolChoice: LlmToolChoice = { type: "function", function: { name: replyTool.definition.function.name } };
+        const forced = await this.ask(tools, CONVERGE_INSTRUCTION, toolChoice);
+        if (typeof forced !== "string" || this.aborted) return forced;
+        logger.warn("强制 tool_choice 请求失败，退回普通请求:", forced);
+        return this.ask(tools, CONVERGE_INSTRUCTION);
     }
-
 
 
     private abortedOutcome(): AbortedOutcome {
@@ -495,6 +469,8 @@ export default class Agent {
 function errorMessage(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
 }
+
+const CONVERGE_INSTRUCTION = "已到达收敛轮：请用 send_message 汇报当前进展或阶段性结论。";
 
 /** 渲染「定时苏醒」触发说明：让模型知道自己是被闹钟叫醒的，而不是收到新消息 */
 function renderTrigger(trigger: WakeTrigger | null | undefined): string | null {

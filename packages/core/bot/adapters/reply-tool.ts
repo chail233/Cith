@@ -53,7 +53,8 @@ export function buildReplyTool(
                 "对外发言的唯一方式：要发消息就调用本工具，"
                 + segmentDescription
                 + "传空数组表示不发送消息。"
-                + "发言后默认继续循环，发送最终回复时和 finish_turn 同轮调用。收敛轮会自动结束。",
+                + "发言后默认继续循环，发送最终回复时和 finish_turn 同轮调用。"
+                + "每跑满若干轮工具会被强制要求先用本工具汇报一次，汇报后继续。",
             parameters: {
                 type: "object",
                 properties: {

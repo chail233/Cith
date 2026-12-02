@@ -34,7 +34,7 @@ export type CoreDraft = {
     proactiveChatLimit: string
     toolOutput: boolean
     toolTimeout: string
-    toolChainMaxLength: string
+    toolChainConvergeRounds: string
     contextBudgetTokens: string
     chatSummaryThresholdTokens: string
     notesMaxCount: string
@@ -73,7 +73,7 @@ const NUMBER_RULES: Partial<Record<keyof CoreDraft, { min?: number; max?: number
     llmTimeout: { int: true, min: 0 },
     proactiveChatLimit: { int: true, min: 0 },
     toolTimeout: { int: true, min: 0 },
-    toolChainMaxLength: { int: true, min: 1 },
+    toolChainConvergeRounds: { int: true, min: 1 },
     contextBudgetTokens: { int: true, min: 0 },
     chatSummaryThresholdTokens: { int: true, min: 0 },
     notesMaxCount: { int: true, min: 1, max: Number.MAX_SAFE_INTEGER },
@@ -164,7 +164,7 @@ export const CFG_GROUPS: FieldGroup[] = [
             { kind: 'number', key: 'proactiveChatLimit', label: '主动聊天阈值 (proactiveChatLimit)', hint: '无 @ 的消息累计多少条后唤醒' },
             { kind: 'switch', key: 'toolOutput', label: '播报工具调用 (toolOutput)' },
             { kind: 'number', key: 'toolTimeout', label: '工具超时 (toolTimeout，毫秒)', hint: '到点放弃等待并终止子进程；0 表示不限' },
-            { kind: 'number', key: 'toolChainMaxLength', label: '工具链最大轮数 (toolChainMaxLength)' },
+            { kind: 'number', key: 'toolChainConvergeRounds', label: '收敛轮数 (toolChainConvergeRounds)', hint: '每跑满这么多轮工具批次就强制发言汇报一次，汇报后继续直到模型自己结束' },
             { kind: 'number', key: 'contextBudgetTokens', label: '工作预算 (contextBudgetTokens)', hint: '超出时折叠最旧的工具调用痕迹' },
             { kind: 'number', key: 'chatSummaryThresholdTokens', label: '摘要阈值 (chatSummaryThresholdTokens)', hint: '一轮结束后仍超出则后台摘要压缩对话' },
         ],
@@ -245,7 +245,7 @@ export function loadCoreDraft(cfg: CoreConfig): CoreDraft {
         proactiveChatLimit: String(num(cfg.proactiveChatLimit, 25)),
         toolOutput: bool(cfg.toolOutput, false),
         toolTimeout: String(num(cfg.toolTimeout, 180000)),
-        toolChainMaxLength: String(num(cfg.toolChainMaxLength, 30)),
+        toolChainConvergeRounds: String(num(cfg.toolChainConvergeRounds, 30)),
         contextBudgetTokens: String(num(cfg.contextBudgetTokens, 24000)),
         chatSummaryThresholdTokens: String(num(cfg.chatSummaryThresholdTokens, 12000)),
         notesMaxCount: String(num(cfg.notesMaxCount, 50)),

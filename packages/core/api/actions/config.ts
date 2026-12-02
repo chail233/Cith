@@ -31,7 +31,7 @@ const WRITABLE_KEYS = new Set<string>([
     "memoryHalfLifeDays",
     "memoryEmbedProvider",
     "memoryEmbedBaseUrl",
-    "toolChainMaxLength",
+    "toolChainConvergeRounds",
     "toolTimeout",
     "contextBudgetTokens",
     "chatSummaryThresholdTokens",

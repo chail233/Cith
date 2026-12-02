@@ -5,7 +5,7 @@
  * - 工具 schema 由各适配器自己的能力集生成：OneBot 有 mention/reply，微信没有，两边互不影响
  * - 发言当场直发，真实发送结果以 assistant.tool_calls + tool 消息成对回写，发言后仍可继续循环
  * - 结束工具在整批工具处理完毕后生效，支持与最终发言同批调用或单独静默结束
- * - 工具链打满后的收敛请求只带发言工具
+ * - 收敛点（每满 toolChainConvergeRounds 轮工具批次）用 tool_choice 强制调发言工具，工具表不变，随后恢复普通轮
  * - 发言是唯一出口：不调工具时的纯文本先纠偏重试一次，仍犯则桥接发送；没有适配器直接报错
  */
 import { test, beforeEach, mock } from "node:test";
@@ -390,19 +390,137 @@ test("纠偏后仍纯文本时桥接成文本段发出", async () => {
     assert.ok(memory.added.some((m) => Array.isArray(m.content?.action)), "桥接的发言照常写入 assistant 记忆");
 });
 
-test("收敛请求得到纯文本时直接桥接", async () => {
-    const max = config.toolChainMaxLength;
+test("到达收敛点时用 tool_choice 强制调用发言工具，工具表不变，汇报后继续循环", async () => {
+    const every = config.toolChainConvergeRounds;
     responses = [
-        ...Array.from({ length: max + 1 }, () => toolCall("run_shell")),
-        { message: { content: "收敛答复" }, usage: null },
+        ...Array.from({ length: every }, () => toolCall("run_shell")),
+        replyToolCall({ segments: [{ type: "text", data: { text: "阶段性进展" } }] }),
+        ...Array.from({ length: every }, () => toolCall("run_shell")),
+        replyToolCall({ segments: [{ type: "text", data: { text: "后续进展" } }] }),
+        finishWith(replyToolCall({ segments: [{ type: "text", data: { text: "做完了" } }] })),
     ];
     const memory = fakeMemory();
 
     const adapter = await runOnce(memory);
 
-    assert.equal(calls.length, max + 2, "打满后应多一次收敛请求");
-    assert.equal(calls.at(-1).tools.length, 1, "收敛请求只保留发言工具");
-    assert.deepEqual(adapter.sent, ["收敛答复"]);
+    assert.equal(calls.length, 2 * every + 3, "每满一个间隔就发起一次收敛请求");
+    const converge = calls[every];
+    for (const call of calls) assert.deepEqual(call.tools, calls[0].tools, "每轮工具定义与顺序保持一致");
+    assert.equal(converge.tools[0].function.name, REPLY_TOOL_NAME, "发言工具仍在首位");
+    assert.equal(converge.toolChoice.function.name, REPLY_TOOL_NAME, "收敛轮用 tool_choice 硬约束必须调发言工具");
+    assert.deepEqual(calls.flatMap((call, i) => call.toolChoice ? [i] : []), [every, 2 * every + 1]);
+    assert.equal(calls[0].toolChoice, undefined, "普通轮不做 tool_choice 约束");
+    assert.match(converge.messages.at(-1).content, /收敛轮/, "汇报要求仍追加在消息尾部");
+    assert.notEqual(calls[every + 1].messages.at(-1).content, converge.messages.at(-1).content);
+    assert.ok(
+        !calls[every + 1].messages.some((m) => String(m.content).includes("收敛轮")),
+        "汇报过就不再重复追加要求",
+    );
+    assert.deepEqual(adapter.sent, [
+        [{ type: "text", data: { text: "阶段性进展" } }],
+        [{ type: "text", data: { text: "后续进展" } }],
+        [{ type: "text", data: { text: "做完了" } }],
+    ], "汇报后还能继续发言并正常结束");
+});
+
+test("端点不认强制 tool_choice 时退回普通请求，循环照旧继续", async () => {
+    const every = config.toolChainConvergeRounds;
+    responses = [
+        ...Array.from({ length: every }, () => toolCall("run_shell")),
+        "LLM API 调用失败:tool_choice 不支持指定函数",
+        replyToolCall({ segments: [{ type: "text", data: { text: "进展" } }] }),
+        finishWith(replyToolCall({ segments: [{ type: "text", data: { text: "完成" } }] })),
+    ];
+    const memory = fakeMemory();
+
+    const adapter = await runOnce(memory);
+
+    assert.equal(calls.length, every + 3, "强制请求失败后同一收敛点再发一次普通请求");
+    assert.equal(calls[every].toolChoice.function.name, REPLY_TOOL_NAME);
+    assert.equal(calls[every + 1].toolChoice, undefined, "退回的请求不再带 tool_choice");
+    assert.match(calls[every + 1].messages.at(-1).content, /收敛轮/, "退回时靠尾部说明催汇报");
+    assert.deepEqual(adapter.sent, [
+        [{ type: "text", data: { text: "进展" } }],
+        [{ type: "text", data: { text: "完成" } }],
+    ]);
+});
+
+test("收敛点模型改用其他工具时，下一轮恢复普通请求", async () => {
+    const every = config.toolChainConvergeRounds;
+    responses = [
+        ...Array.from({ length: every + 1 }, () => toolCall("run_shell")),
+        finishWith(replyToolCall({ segments: [{ type: "text", data: { text: "收" } }] })),
+    ];
+    const memory = fakeMemory();
+
+    const adapter = await runOnce(memory);
+
+    assert.equal(calls.length, every + 2);
+    assert.ok(
+        calls.every((call) => call.tools.length === calls[0].tools.length),
+        "每一轮工具表都相同，不会因收敛而换表",
+    );
+    assert.doesNotMatch(calls[every - 1].messages.at(-1).content, /收敛轮/, "未到收敛点不加要求");
+    assert.match(calls[every].messages.at(-1).content, /收敛轮/);
+    assert.equal(calls[every + 1].toolChoice, undefined);
+    assert.ok(!calls[every + 1].messages.some((m) => String(m.content).includes("收敛轮")));
+    assert.deepEqual(adapter.sent, [[{ type: "text", data: { text: "收" } }]]);
+});
+
+test("收敛轮传空数组后恢复普通轮", async () => {
+    const every = config.toolChainConvergeRounds;
+    responses = [
+        ...Array.from({ length: every }, () => toolCall("run_shell")),
+        replyToolCall({ segments: [] }),
+        finishWith(replyToolCall({ segments: [{ type: "text", data: { text: "收" } }] })),
+    ];
+    const memory = fakeMemory();
+
+    const adapter = await runOnce(memory);
+
+    assert.equal(calls.length, every + 2);
+    assert.equal(calls[every].toolChoice.function.name, REPLY_TOOL_NAME);
+    assert.equal(calls[every + 1].toolChoice, undefined);
+    assert.deepEqual(adapter.sent, [[{ type: "text", data: { text: "收" } }]]);
+});
+
+for (const [label, content] of [["空响应", null], ["纯文本", "阶段性进展"]]) {
+    test(`收敛轮返回${label}后恢复普通轮，可静默结束`, async () => {
+        const every = config.toolChainConvergeRounds;
+        responses = [
+            ...Array.from({ length: every }, () => toolCall("run_shell")),
+            { message: { content }, usage: null },
+            toolCall(FINISH_TURN_TOOL_NAME),
+        ];
+        const memory = fakeMemory();
+
+        const adapter = await runOnce(memory);
+
+        assert.equal(calls.length, every + 2);
+        assert.equal(calls[every].toolChoice.function.name, REPLY_TOOL_NAME);
+        assert.equal(calls[every + 1].toolChoice, undefined);
+        assert.deepEqual(adapter.sent, []);
+        assert.ok(memory.added.some((m) => m.tool_calls?.some((call) => call.function.name === FINISH_TURN_TOOL_NAME)));
+    });
+}
+
+test("收敛轮发送失败后恢复普通轮并保留失败回执", async () => {
+    const every = config.toolChainConvergeRounds;
+    responses = [
+        ...Array.from({ length: every }, () => toolCall("run_shell")),
+        replyToolCall({ segments: [{ type: "text", data: { text: "进展" } }] }),
+        toolCall(FINISH_TURN_TOOL_NAME),
+    ];
+    const memory = fakeMemory();
+    const adapter = fakeAdapter();
+    adapter.sendReply = async () => ({ attempts: 1, failures: ["发送失败"] });
+
+    await runOnce(memory, { adapter });
+
+    assert.equal(calls.length, every + 2);
+    assert.equal(calls.at(-2).toolChoice.function.name, REPLY_TOOL_NAME);
+    assert.equal(calls.at(-1).toolChoice, undefined);
+    assert.equal(memory.added.filter((m) => m.role === "tool" && m.content === "消息全部发送失败：发送失败").length, 1);
 });
 
 test("当前通道没有发言工具时直接报错，不退回文本", async () => {
@@ -417,20 +535,17 @@ test("当前通道没有发言工具时直接报错，不退回文本", async ()
     assert.match(errorTrace.content.action[0].data.text, /^ERROR:/);
 });
 
-test("工具链打满后的收敛请求只带发言工具", async () => {
-    const max = config.toolChainMaxLength;
+test("收敛点之前不会提前掐断循环", async () => {
+    const every = config.toolChainConvergeRounds;
     responses = [
-        ...Array.from({ length: max + 1 }, () => toolCall("run_shell")),
-        replyToolCall({ segments: [{ type: "text", data: { text: "收" } }] }),
+        ...Array.from({ length: every - 1 }, () => toolCall("run_shell")),
+        finishWith(replyToolCall({ segments: [{ type: "text", data: { text: "收" } }] })),
     ];
     const memory = fakeMemory();
 
     const adapter = await runOnce(memory);
 
-    assert.equal(calls.length, max + 2, "打满后应多一次收敛请求");
-    const converge = calls.at(-1);
-    assert.equal(converge.tools.length, 1, "收敛请求只保留发言工具");
-    assert.equal(converge.tools[0].function.name, REPLY_TOOL_NAME);
-    assert.match(converge.messages.at(-1).content, /无需调用 finish_turn/);
+    assert.equal(calls.length, every, "没到收敛点就是普通的工具轮");
+    assert.ok(calls.every((call) => call.tools.length > 1), "每轮都带全量工具表");
     assert.deepEqual(adapter.sent, [[{ type: "text", data: { text: "收" } }]]);
 });

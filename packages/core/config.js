@@ -123,8 +123,8 @@ const baseConfig = {
     /** 工具调用超时（毫秒，默认 3 分钟）：到点放弃等待，run_shell 会强制终止子进程树；0 表示不限 */
     toolTimeout: 180000,
 
-    /** Agent 工具链最大轮数 */
-    toolChainMaxLength: 30,
+    /** 收敛轮数：Agent 每跑满这么多轮工具批次就到一次收敛点，该轮强制模型只能调用发言工具汇报，汇报后继续循环直到模型自己结束 */
+    toolChainConvergeRounds: 30,
 
     /** 工作阈值（token）：Agent 循环内上下文超出时折叠最旧的工具调用痕迹，降至一半以下 */
     contextBudgetTokens: 24000,

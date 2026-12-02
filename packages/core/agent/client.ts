@@ -32,12 +32,15 @@ export interface LlmResult {
 
 export type LlmMode = "chat" | "vision" | "guard";
 
+export type LlmToolChoice = { type: "function"; function: { name: string } };
+
 export interface CallLlmOptions {
     model: string;
     messages: LlmMessage[];
     temperature?: number;
     responseFormat?: { type: "json_object" | "text" };
     tools?: ToolDefinition[];
+    toolChoice?: LlmToolChoice;
     signal?: AbortSignal;
     mode?: LlmMode;
 }
@@ -73,13 +76,14 @@ function getClient(mode: LlmMode): OpenAI {
     return client;
 }
 
-function buildRequestBody({ model, messages, temperature, responseFormat, tools }: CallLlmOptions) {
+function buildRequestBody({ model, messages, temperature, responseFormat, tools, toolChoice }: CallLlmOptions) {
     return {
         model,
         messages: messages as unknown as OpenAI.Chat.ChatCompletionMessageParam[],
         ...(temperature !== undefined && { temperature }),
         ...(responseFormat && { response_format: responseFormat }),
         ...(tools && { tools: tools as unknown as OpenAI.Chat.ChatCompletionTool[] }),
+        ...(toolChoice && { tool_choice: toolChoice as unknown as OpenAI.Chat.ChatCompletionToolChoiceOption }),
     };
 }
 
