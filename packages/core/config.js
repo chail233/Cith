@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 
@@ -218,6 +219,7 @@ const baseConfig = {
     githubToken: null,
 };
 
+const defaultUserConfig = { ...baseConfig, members: Object.fromEntries(baseConfig.members) };
 
 /** 普通对象判断（排除 Map 等内置类型）：决定是否做一层合并 */
 function isPlainObject(value) {
@@ -319,34 +321,65 @@ function readUserConfigFile() {
     return data;
 }
 
-/** 原子写：先写 tmp 再 rename，避免崩溃瞬间留下半截文件 */
-function writeUserConfigFile(data) {
-    const tmp = `${userConfigPath}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-    renameSync(tmp, userConfigPath);
+function readUserConfigIfPresent() {
+    try {
+        return readUserConfigFile();
+    }
+    catch (err) {
+        if (err.code === "ENOENT") return null;
+        throw err;
+    }
 }
 
-if (existsSync(userConfigPath)) {
-    let userConfig;
+function writeUserConfigFile(data) {
+    mkdirSync(dirname(userConfigPath), { recursive: true });
+    const tmp = `${userConfigPath}.${randomUUID()}.tmp`;
     try {
-        userConfig = readUserConfigFile();
+        writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        renameSync(tmp, userConfigPath);
     }
-    catch (e) {
-        // 静默忽略会让程序带着占位符密钥启动，比启动失败更危险
-        console.error(`
+    finally {
+        rmSync(tmp, { force: true });
+    }
+}
+
+function fillMissingDefaults(target, defaults) {
+    let changed = false;
+    for (const [key, value] of Object.entries(defaults)) {
+        if (!Object.hasOwn(target, key)) {
+            target[key] = value;
+            changed = true;
+        }
+        else if (isPlainObject(value) && isPlainObject(target[key]) && fillMissingDefaults(target[key], value)) {
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+export function ensureUserConfig() {
+    const snapshot = readUserConfigIfPresent() ?? {};
+    if (!fillMissingDefaults(snapshot, defaultUserConfig)) return false;
+    writeUserConfigFile(snapshot);
+    return true;
+}
+
+let userConfig;
+try {
+    userConfig = readUserConfigIfPresent();
+}
+catch (e) {
+    // 静默忽略会让程序带着占位符密钥启动，比启动失败更危险
+    console.error(`
 [config] 用户配置无法解析：${userConfigPath}
   ${e.message}
 
   这是配置的唯一来源，已中止启动以免带着默认值运行。
   修复：检查 JSON 语法（不能有尾逗号；说明文字请写成以 $ 或 _ 开头的键）
 `);
-        process.exit(1);
-    }
-    mergeUserConfig(baseConfig, userConfig);
+    process.exit(1);
 }
-else {
-    console.warn(`[config] 未找到用户配置：${userConfigPath}（全部使用默认值，可用 npm run setup 生成）`);
-}
+if (userConfig) mergeUserConfig(baseConfig, userConfig);
 
 /**
  * 运行期热改落盘（面板 set_config 等）：

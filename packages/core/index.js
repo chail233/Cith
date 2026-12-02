@@ -1,5 +1,5 @@
 import logger from "./utils/logger.js";
-import config from "./config.js";
+import config, { ensureUserConfig } from "./config.js";
 import { startOneBotServer } from "./bot/servers/OnebotServer.ts";
 import runPipeline from "./pipeline/index.js";
 import { extensionRegistry } from "./agent/extensions/registry.ts";
@@ -14,6 +14,13 @@ import { initMemoryStore, maintainMemoryStore, closeMemoryStore } from "./servic
 import { initSessionStore, flushSessionSaves } from "./agent/session-store.ts";
 
 logger.info("SunbatwoBot 启动中...");
+
+try {
+    if (ensureUserConfig()) logger.info("已写入配置文件缺失的默认值");
+}
+catch (err) {
+    logger.warn("无法写入配置默认值:", err);
+}
 
 runPreflight();
 
