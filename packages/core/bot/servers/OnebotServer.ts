@@ -1,6 +1,7 @@
 import { WebSocket, WebSocketServer } from "ws";
 import crypto from "node:crypto";
 import { existsSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import config from "../../config.js";
 import logger from "../../utils/logger.js";
 import { extractToken, tokenMatches } from "../../utils/ws-auth.ts";
@@ -153,17 +154,19 @@ class OnebotServer extends BaseServer<OneBotEvent> {
     private async onRawMessage(data: unknown) {
         try {
             const frame = JSON.parse(String(data)) as OneBotEvent & { echo?: string; status?: string };
-            logger.info("收到事件:", frame);
-            // 动作回包按 echo 认领；事件帧不带 echo，认领不了才走事件分发
-            if (typeof frame.echo === "string" && this.pending.has(frame.echo)) {
-                const entry = this.pending.get(frame.echo)!;
+            // 动作回包按 echo 认领，超时后到达的回包直接丢弃
+            if (typeof frame.echo === "string") {
+                // 媒体动作可能携带完整的 Base64 内容，只记录回包状态
+                logger.debug("收到 OneBot 动作回包:", { echo: frame.echo, status: frame.status });
+                const entry = this.pending.get(frame.echo);
                 // NapCat 受理慢动作时先回 status:"async"，最终结果稍后以同一个 echo 补发
-                if (frame.status === "async") return;
+                if (!entry || frame.status === "async") return;
                 this.pending.delete(frame.echo);
                 clearTimeout(entry.timer);
                 entry.resolve(frame);
                 return;
             }
+            logger.info("收到事件:", frame);
             if (frame.post_type !== "message") return;
             await this.dispatch(frame);
         }
@@ -256,6 +259,25 @@ class OnebotServer extends BaseServer<OneBotEvent> {
                     // NapCat 的 summary 通常是表情/图片名（如 "[动画表情]"），模型无需识图也能得体回应
                     const alt = typeof d.summary === "string" && d.summary !== "" ? d.summary : "";
                     return { type: "image", data: alt === "" ? { media } : { media, alt } };
+                }
+
+                case "file": {
+                    // NapCat 上报的 file 通常是文件名，用 file_id 获取对应文件的下载路径
+                    const media: MediaRef = { uri: "" };
+                    let localPath = d.path;
+                    let name = d.name || d.file;
+                    if ((typeof localPath !== "string" || !isAbsolute(localPath)) && typeof d.file_id === "string" && d.file_id !== "") {
+                        const result = await this.callAction("get_file", { file_id: d.file_id });
+                        localPath = result?.data?.file;
+                        name = result?.data?.file_name || name;
+                    }
+                    if (typeof localPath === "string" && isAbsolute(localPath)) {
+                        media.localPath = localPath;
+                    }
+                    else if (typeof d.url === "string" && /^https?:\/\//i.test(d.url)) {
+                        media.uri = d.url;
+                    }
+                    return { type: "file", data: typeof name === "string" && name !== "" ? { media, name } : { media } };
                 }
 
                 case "record": {
