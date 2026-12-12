@@ -31,6 +31,7 @@ export interface LlmResult {
 }
 
 export type LlmMode = "chat" | "vision" | "guard";
+const MODE_LABELS: Record<LlmMode, string> = { chat: "对话", guard: "命令审查", vision: "识图" };
 
 export type LlmToolChoice = { type: "function"; function: { name: string } };
 
@@ -43,6 +44,8 @@ export interface CallLlmOptions {
     toolChoice?: LlmToolChoice;
     signal?: AbortSignal;
     mode?: LlmMode;
+    /** 后台维护失败只影响本次维护，按警告报告。 */
+    maintenance?: "笔记维护" | "上下文摘要";
 }
 
 
@@ -125,29 +128,31 @@ function toErrorText(err: unknown): string {
  */
 export async function callLLM(options: CallLlmOptions): Promise<LlmResult | string> {
     const { signal, mode = "chat" } = options;
+    const startedAt = Date.now();
+    const purpose = options.maintenance ?? (options.toolChoice ? "强制发言" : MODE_LABELS[mode]);
+    const logFailure = options.maintenance || options.toolChoice || mode === "guard" ? logger.warn : logger.error;
     try {
         const completion = await getClient(mode).chat.completions.create(buildRequestBody(options), { signal });
 
-        const rawMessage = completion.choices[0]?.message;
+        const rawMessage = completion.choices?.[0]?.message;
         if (!rawMessage) {
-            logger.error("LLM 返回格式异常:", JSON.stringify(completion));
+            logFailure(`LLM [${purpose}] 返回格式异常，缺少消息（${options.model}）`);
             return "LLM 返回格式异常";
         }
-        logger.debug("LLM 响应:", completion);
 
         // 归一化 usage 后交给统计模块统一累加（识图、摘要等链路同样覆盖）
         const usage = normalizeUsage(options.model, completion.usage);
         if (usage && usage.totalTokens > 0) recordUsage(usage);
-
-        return { message: toLlmMessage(rawMessage), usage };
+        const message = toLlmMessage(rawMessage);
+        logger.debug(`LLM [${purpose}] ${options.model} 耗时 ${Date.now() - startedAt} 毫秒，工具调用 ${message.tool_calls?.length ?? 0} 次`);
+        return { message, usage };
     }
     catch (err) {
-        if (signal?.aborted) {
-            logger.info("LLM 请求已被中断");
-            return "已中断";
-        }
-        const detail = toErrorText(err);
-        logger.error("LLM API 调用失败:", detail);
-        return "LLM API 调用失败:" + detail;
+        if (signal?.aborted) return "已中断";
+        // 兼容端点可能把完整请求或响应正文拼进错误消息，日志只取错误类型和状态码。
+        const status = (err as { status?: unknown } | null)?.status;
+        const reason = typeof status === "number" ? `HTTP ${status}` : err instanceof Error ? err.name : "未知错误";
+        logFailure(`LLM [${purpose}] ${options.model} 请求失败（${reason}）${options.toolChoice ? "，退回普通请求" : ""}`);
+        return "LLM API 调用失败:" + toErrorText(err);
     }
 }

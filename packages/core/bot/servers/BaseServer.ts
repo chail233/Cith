@@ -60,7 +60,7 @@ export default abstract class BaseServer<TPlatformMessage = unknown> {
         const now = Date.now();
         const seenAt = this.seenEvents.get(messageId);
         if (seenAt !== undefined && now - seenAt < BaseServer.DEDUP_WINDOW_MS) {
-            logger.info(`收到重复消息事件，已忽略: message_id=${messageId}`);
+            logger.debug("已忽略重复消息事件");
             return true;
         }
         this.seenEvents.set(messageId, now);

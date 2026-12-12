@@ -33,7 +33,7 @@ export default async function proactiveChat(ctx) {
     recorder.msgWithoutChat++;
     if (recorder.msgWithoutChat < limit) return false;
 
-    logger.info(`达到主动聊天阈值（${recorder.msgWithoutChat} 条），触发 AI 对话`);
+    logger.debug(`达到主动聊天阈值（${recorder.msgWithoutChat} 条），触发 AI 对话`);
     recorder.msgWithoutChat = 0;
     await getAgent(ctx.space).run(ctx);
     return true;

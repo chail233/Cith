@@ -1,65 +1,17 @@
-/**
- * 简易日志封装
- * 统一输出格式，方便后续扩展（写入文件、日志级别等）
- */
-
-const LOG_LEVELS = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
-const CURRENT_LEVEL = LOG_LEVELS.DEBUG;
-
-// 向面板事件总线推送结构化日志
+import config from "../config.js";
 import { publish } from "../api/event-bus.ts";
+import { createLogger } from "./log-output.ts";
 
-function timestamp() {
-    return new Date().toISOString();
-}
-
-/** 将日志参数安全序列化为字符串，供面板展示 */
-function serialize(
-    /** @type {unknown[]} */ args,
-) {
-    return args
-        .map((/** @type {unknown} */ a) => {
-            if (typeof a === "string") return a;
-            if (a instanceof Error) return a.stack || a.message;
-            try {
-                return JSON.stringify(a);
-            }
-            catch {
-                return String(a);
-            }
-        })
-        .join(" ");
-}
-
-export const logger = {
-    /** @param {...any} args */
-    debug(...args) {
-        if (CURRENT_LEVEL <= LOG_LEVELS.DEBUG) {
-            console.log(`[${timestamp()}] [DEBUG]`, ...args);
-            publish("log", { level: "DEBUG", ts: Date.now(), msg: serialize(args) });
-        }
-    },
-    /** @param {...any} args */
-    info(...args) {
-        if (CURRENT_LEVEL <= LOG_LEVELS.INFO) {
-            console.log(`[${timestamp()}] [INFO]`, ...args);
-            publish("log", { level: "INFO", ts: Date.now(), msg: serialize(args) });
-        }
-    },
-    /** @param {...any} args */
-    warn(...args) {
-        if (CURRENT_LEVEL <= LOG_LEVELS.WARN) {
-            console.warn(`[${timestamp()}] [WARN]`, ...args);
-            publish("log", { level: "WARN", ts: Date.now(), msg: serialize(args) });
-        }
-    },
-    /** @param {...any} args */
-    error(...args) {
-        if (CURRENT_LEVEL <= LOG_LEVELS.ERROR) {
-            console.error(`[${timestamp()}] [ERROR]`, ...args);
-            publish("log", { level: "ERROR", ts: Date.now(), msg: serialize(args) });
-        }
-    },
-};
-
+export const logger = createLogger(config.logLevel, (entry) => publish("log", entry));
 export default logger;
+
+/**
+ * 微信扫码是本地交互提示，桌面端也按行识别它。独立于日志级别和长度限制，
+ * 保留完整链接供扫码，不把登录链接写进面板事件缓冲。
+ * @param {string | null} url 登录成功时传 null，通知桌面端清除二维码
+ */
+export function writeWechatLogin(url, relogin = false) {
+    const prompt = url === null ? "WechatBot已登录！"
+        : `WechatBot${relogin ? "重新登录" : ""}二维码: ${url.trim().split(/\s/, 1)[0]}`;
+    process.stdout.write(`${prompt}\n`);
+}

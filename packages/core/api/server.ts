@@ -111,7 +111,7 @@ async function handleMessage(ws: WebSocket, state: ClientState, raw: Buffer): Pr
         }
         state.authenticated = true;
         if (state.authTimer) { clearTimeout(state.authTimer); state.authTimer = null; }
-        logger.info("面板连接已鉴权");
+        logger.debug("面板连接已鉴权");
         sendFrame(ws, { id: frame.id ?? "auth", status: "ok", data: { authenticated: true } });
         return;
     }

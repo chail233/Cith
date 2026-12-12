@@ -44,7 +44,7 @@ export function wakeUp(task) {
 async function doWake(task, adapter) {
     const agent = getAgent(task.space);
     if (!(await waitIdle(agent))) {
-        logger.warn(`定时苏醒放弃：会话忙超时（${task.space.from}:${task.space.id}）: ${task.id} ${task.title}`);
+        logger.warn(`定时苏醒放弃：会话忙超时（${task.space.from}:${task.space.id}）: ${task.id}`);
         return false;
     }
     const prompt = String(task.prompt ?? "").trim();
@@ -75,7 +75,6 @@ async function doWake(task, adapter) {
         isTarget: true,
         handled: false,
     };
-    logger.info(`定时苏醒：${task.id} ${task.title} → ${task.space.from}:${task.space.id}`);
     await getAgent(ctx.space).run(ctx);
     return true;
 }

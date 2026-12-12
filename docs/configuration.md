@@ -17,6 +17,7 @@ Core 启动时会创建缺失的配置文件，并将缺少的字段（包括 `w
 
 | 配置项 | 说明 |
 |--------|------|
+| `logLevel` | Core 最低日志级别，默认 `INFO`。支持 `DEBUG`、`INFO`、`WARN`、`ERROR`，忽略大小写，无效值回退到 `INFO`，重启生效 |
 | `wsPort` / `token` | OneBot 反向 WS 端口（默认 8080）与 NapCat 鉴权 token |
 | `napcatHttpHost` | NapCat HTTP API 地址（默认 `127.0.0.1:3000`，取图片等走这里） |
 | `owner` / `selfId` | 管理员 ID / 机器人 QQ 号 |
@@ -30,3 +31,9 @@ Core 启动时会创建缺失的配置文件，并将缺少的字段（包括 `w
 | `desktopPort` | 桌面客户端 WS 端口（默认 2147，token 与 NapCat 共用） |
 | `shellGate` / `guard*` | `run_shell` 门禁模式（`guard` / `open`）与 guard 模型端点 |
 | `mcpServers` | MCP Server 列表（默认自带无需凭据的 `websearch`；当前运行时已解耦未接入，仅保留配置项） |
+
+## 运行日志
+
+默认记录服务启停、连接变化、审批和定时任务等事件。可恢复的异常或功能降级记为 `WARN`，请求失败、投递全部失败和关键配置缺失记为 `ERROR`。排查单次对话时，可在 `config.json` 中设置 `"logLevel": "DEBUG"`，查看模型和工具耗时、消息投递数和记忆命中数。
+
+终端和 Web 面板使用相同的单行摘要，每条正文最多 240 个字符。聊天正文、工具参数与结果、模型原始响应和记忆内容不写入运行日志。桌面端的工具详情和 `toolOutput` 控制的聊天提示独立保留。微信扫码链接只在本地终端或桌面端显示，不受日志级别影响。

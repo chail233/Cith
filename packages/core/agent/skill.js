@@ -55,7 +55,6 @@ async function loadSkills() {
                     description: meta.description,
                     skillMdPath,
                 });
-                logger.debug(`加载了Skill: ${meta.name}`);
             }
             catch (err) {
                 logger.warn(`跳过 Skill 目录 "${dir}"：找不到 SKILL.md`);
@@ -64,10 +63,7 @@ async function loadSkills() {
         ok = true;
     }
     catch (err) {
-        if (err.code === "ENOENT") {
-            logger.warn("skills 目录不存在");
-        }
-        logger.error("加载 Skill 失败:", err);
+        logger.warn("技能目录扫描失败，保留现有技能列表", err);
     }
     return { skills: result, ok };
 }

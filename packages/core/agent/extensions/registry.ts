@@ -46,7 +46,7 @@ export class ExtensionRegistry {
                 await provider.init();
             }
             catch (err) {
-                logger.error(`扩展工具来源 ${provider.id} 初始化失败:`, err);
+                logger.warn(`扩展工具来源 ${provider.id} 初始化失败，已跳过`, err);
             }
         }
     }
@@ -57,7 +57,7 @@ export class ExtensionRegistry {
                 await provider.shutdown();
             }
             catch (err) {
-                logger.error(`扩展工具来源 ${provider.id} 关闭失败:`, err);
+                logger.warn(`扩展工具来源 ${provider.id} 关闭失败:`, err);
             }
         }
     }
@@ -70,7 +70,7 @@ export class ExtensionRegistry {
                 result.push(...await provider.overview());
             }
             catch (err) {
-                logger.error(`扩展工具来源 ${provider.id} 总览失败:`, err);
+                logger.warn(`扩展工具来源 ${provider.id} 总览失败:`, err);
             }
         }
         return result;
@@ -92,7 +92,7 @@ export class ExtensionRegistry {
                 }
             }
             catch (err) {
-                logger.error(`扩展工具来源 ${provider.id} 搜索失败:`, err);
+                logger.warn(`扩展工具来源 ${provider.id} 搜索失败:`, err);
             }
         }
         all.sort((a, b) => Number(b.nameHit) - Number(a.nameHit));
@@ -108,7 +108,7 @@ export class ExtensionRegistry {
                 if (tool) return tool;
             }
             catch (err) {
-                logger.error(`扩展工具来源 ${provider.id} 查询失败:`, err);
+                logger.warn(`扩展工具来源 ${provider.id} 查询失败:`, err);
             }
         }
         return null;

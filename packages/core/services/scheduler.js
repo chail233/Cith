@@ -380,7 +380,7 @@ async function fire(task) {
     const isOnce = task.schedule.kind === "once";
     const limit = isOnce ? ONCE_EXPIRE_MS : CATCHUP_SKIP_MS;
     if (overdue > limit) {
-        logger.warn(`定时任务错过太久，跳过本次: ${task.id} ${task.title}（迟 ${Math.round(overdue / 60000)} 分钟）`);
+        logger.warn(`定时任务错过太久，跳过本次: ${task.id}（迟 ${Math.round(overdue / 60000)} 分钟）`);
         if (isOnce) {
             task.enabled = false;
             task.nextRun = null;
@@ -403,7 +403,7 @@ async function fire(task) {
         task.nextRun = computeNextRun(task.schedule, firedAt);
     }
     void persist();
-    logger.info(`定时苏醒触发: ${task.id} ${task.title}（${describeSchedule(task.schedule)}）`);
+    logger.info(`定时苏醒触发: ${task.id}（${describeSchedule(task.schedule)}）`);
     try {
         if (onFire)
             await onFire(task);
@@ -426,12 +426,10 @@ export async function startScheduler(options = {}) {
     if (!loaded)
         await loadTasks();
     scheduleTick();
-    logger.info("定时苏醒调度器已启动");
 }
 
 export function stopScheduler() {
     clearTimer();
-    logger.info("定时苏醒调度器已停止");
 }
 
 export function listTasks() {

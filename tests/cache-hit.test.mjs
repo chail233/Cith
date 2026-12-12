@@ -68,6 +68,7 @@ before(async () => {
     mkdirSync(join(dataRoot, "prompts"), { recursive: true });
     writeFileSync(join(dataRoot, "prompts", "system.md"), "你是测试助手", "utf-8");
     writeFileSync(join(configDir, "config.json"), JSON.stringify({
+        logLevel: "DEBUG",
         chatModel: "test-model",
         llmApiUrl: `http://127.0.0.1:${port}/v1/chat/completions`,
         aiApiKey: "test-key",
@@ -100,6 +101,7 @@ test("多轮请求前缀稳定，cached_tokens 正确进统计", async () => {
     const { default: Agent } = await import("../packages/core/agent/Agent.ts");
     const { ChatRecorder } = await import("../packages/core/agent/recorder.js");
     const { getUsageSummary } = await import("../packages/core/services/token-usage.ts");
+    const { eventLog } = await import("../packages/core/api/event-log.ts");
 
     scripted.push(
         // 第一轮：模型调用普通工具（tool_call 必须带 type: "function"，与真实响应一致）
@@ -165,6 +167,9 @@ test("多轮请求前缀稳定，cached_tokens 正确进统计", async () => {
 
     // 发言已交付
     assert.deepEqual(sent, [[{ type: "text", data: { text: "查好了，晴" } }]]);
+    const logs = eventLog.toArray().map(frame => frame.data.msg).join("\n");
+    assert.match(logs, /test-model/);
+    assert.doesNotMatch(logs, /天气|查好了|测试用户|chatcmpl-|tool_calls/);
 
     // cached_tokens 采集与命中率：两轮各 cached 800 / input 1000 → 累计 1600/2000 = 80%
     // recordUsage 异步落账，轮询到统计就位再断言

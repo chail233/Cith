@@ -49,7 +49,7 @@ export async function execute(param: RecognizeImageParams): Promise<string> {
     try {
         const buf = await fsReadFile(path);
         const image = await compressForVision(buf, type);
-        if (image.detail) logger.info(`识图前已压缩: ${image.detail}`);
+        if (image.detail) logger.debug(`识图前已压缩: ${image.detail}`);
         const description = await recognizeImage(image.buf.toString("base64"), image.type);
         if (!description) return "图片识别失败";
         return description;

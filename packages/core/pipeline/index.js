@@ -23,8 +23,6 @@ export default async function runPipeline(ctxEvent) {
         }
     }
 
-    logger.debug(`处理消息: ${JSON.stringify(ctx.message)}`);
-
     //如果已标记为处理完毕
     if (ctx.handled) return;
 
@@ -33,7 +31,7 @@ export default async function runPipeline(ctxEvent) {
         try {
             const handled = await handler(ctx);
             if (handled === true) {
-                logger.debug(`处理器已处理: ${handler.name}`);
+                logger.debug(`${ctx.space.channel} 消息已处理，${ctx.message.length} 段，处理器 ${handler.name}`);
                 break;
             }
         }

@@ -107,7 +107,7 @@ export function collectConfigWarnings(): ConfigWarning[] {
         add(
             "warn",
             "token",
-            `接入 token 过短（${cfg.token}），同时是反向 WS 与桌面端的接入凭证，容易被猜测`,
+            "接入 token 过短，同时是反向 WS 与桌面端的接入凭证，容易被猜测",
             "改为 16 位以上随机字符串，并同步修改 NapCat 侧与桌面客户端配置",
         );
     }
@@ -117,7 +117,7 @@ export function collectConfigWarnings(): ConfigWarning[] {
         add(
             "warn",
             "web.token",
-            `面板 API token 仍是默认值或过短（${webToken}），存在被本机其他程序连接的风险`,
+            "面板 API token 仍是默认值或过短，存在被本机其他程序连接的风险",
             "改为随机长字符串，并同步修改 web/.env 的 BOT_API_TOKEN",
         );
     }
@@ -148,26 +148,13 @@ export function collectConfigWarnings(): ConfigWarning[] {
     return warnings;
 }
 
-/** 启动时执行自检：结果写入 runtimeState（面板读取），并在控制台打印醒目清单 */
+/** 面板保留完整修复建议，日志按实际严重程度逐项报告。 */
 export function runPreflight(): ConfigWarning[] {
     const warnings = collectConfigWarnings();
     runtimeState.configWarnings = warnings;
 
-    if (warnings.length === 0) {
-        logger.info("配置自检通过");
-        return warnings;
+    for (const { level, key, message } of warnings) {
+        logger[level](`配置自检 [${key}] ${message}`);
     }
-
-    const line = "=".repeat(66);
-    const blocks = warnings.map((w, i) => {
-        const tag = w.level === "error" ? "致命" : "提示";
-        return `  ${i + 1}. [${tag}] ${w.message}\n     修复：${w.fix}`;
-    });
-    const hasFatal = warnings.some((w) => w.level === "error");
-    const footer = hasFatal
-        ? "  ↑ 标注「致命」的项不修复，机器人将无法正常回复消息。"
-        : "  ↑ 以上均为提示项，核心对话功能可用。";
-
-    logger.warn(`\n${line}\n配置自检发现 ${warnings.length} 项问题：\n${blocks.join("\n")}\n${footer}\n${line}\n`);
     return warnings;
 }

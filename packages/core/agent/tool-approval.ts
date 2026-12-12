@@ -48,7 +48,7 @@ export function hold(
         space: ctx?.space ?? null,
         createdAt: Date.now(),
     });
-    logger.info(`危险操作待确认 #${id}: ${toolName}（发起人 ${ctx?.senderName ?? "?"}）`);
+    logger.info(`危险操作待确认 #${id}: ${toolName}`);
     return id;
 }
 

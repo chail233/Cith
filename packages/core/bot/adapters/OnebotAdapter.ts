@@ -51,7 +51,6 @@ export default class OnebotAdapter extends BaseAdapter{
 
     sendAction(actionObj: Action) {
         const payload = JSON.stringify(actionObj);
-        logger.debug("onebot发送动作:", actionObj.action);
         this.ws.send(payload);
     }
 

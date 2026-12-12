@@ -100,7 +100,6 @@ export class BotApiClient {
     }
 
     #open() {
-        this.log("info", `连接 Bot API: ${this.url}`);
         const ws = new WebSocket(this.url);
         this.ws = ws;
 
@@ -118,10 +117,10 @@ export class BotApiClient {
             }
         });
 
-        ws.on("close", (code) => this.#onClose(code));
-        ws.on("error", (err) => {
-            this.log("warn", `Bot 连接错误: ${err.message}`);
-        });
+        // 连接错误随后会触发 close，合并为一条带重试时间的提示。
+        let failure;
+        ws.on("error", (err) => { failure = err.code ?? err.name; });
+        ws.on("close", (code) => this.#onClose(code, failure));
     }
 
     async #auth() {
@@ -201,24 +200,23 @@ export class BotApiClient {
         }
     }
 
-    #onClose(code) {
+    #onClose(code, failure) {
         this.connected = false;
         this.authenticated = false;
         this.#failPending(new Error("连接已关闭"));
         if (this.stopped) return;
 
-        if (code === CLOSE_AUTH_TIMEOUT) {
-            this.log("error", "Bot 关闭连接：鉴权超时(4001)");
-        } else if (code === CLOSE_UNAUTHORIZED) {
-            this.log("error", "Bot 关闭连接：token 错误(4401)，请检查 BOT_PANEL_TOKEN");
-        } else if (code) {
-            this.log("warn", `Bot 连接关闭(code=${code})，准备重连`);
-        }
-
         const delay = Math.min(RECONNECT_BASE_MS * 2 ** this.reconnectAttempt, RECONNECT_MAX_MS);
         this.reconnectAttempt += 1;
         this.reconnectTimer = setTimeout(() => this.#open(), delay);
-        this.log("info", `${delay}ms 后第 ${this.reconnectAttempt} 次重连`);
+        const retry = `${delay / 1000} 秒后第 ${this.reconnectAttempt} 次重连`;
+        if (code === CLOSE_AUTH_TIMEOUT) {
+            this.log("warn", `Bot 鉴权超时，${retry}`);
+        } else if (code === CLOSE_UNAUTHORIZED) {
+            this.log("error", `Bot 鉴权失败，请检查 BOT_API_TOKEN，${retry}`);
+        } else {
+            this.log("warn", `Bot 连接关闭（${failure ?? code}），${retry}`);
+        }
     }
 
     #failPending(err) {

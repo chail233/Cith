@@ -55,12 +55,10 @@ async function saveVoiceFile(base64: unknown, napcatPath: unknown): Promise<stri
     if (typeof base64 === "string" && base64 !== "") {
         try {
             const buf = Buffer.from(base64, "base64");
-            const localPath = await saveMediaFile(VOICE_DIR, buf, "voice", "mp3");
-            logger.info(`语音已落地: ${localPath} (${buf.length} 字节)`);
-            return localPath;
+            return await saveMediaFile(VOICE_DIR, buf, "voice", "mp3");
         }
         catch (err) {
-            logger.error("语音落地失败:", err);
+            logger.warn("语音保存失败，尝试使用原路径", err);
         }
     }
     if (typeof napcatPath === "string" && napcatPath !== "" && existsSync(napcatPath)) {
@@ -136,12 +134,6 @@ class OnebotServer extends BaseServer<OneBotEvent> {
 
         wss.on("listening", () => {
             logger.info(`OnebotWebSocket 服务已启动: ws://0.0.0.0:${config.wsPort}/onebot/v11/ws`);
-            if (authEnabled) {
-                logger.info("OneBot 接入鉴权已启用：握手需携带 NapCat token");
-            }
-            else {
-                logger.warn("OneBot 接入未启用鉴权（config.token 未配置），任何能连到该端口的客户端都可伪造消息注入");
-            }
         });
 
         wss.on("error", (err) => {
@@ -156,8 +148,6 @@ class OnebotServer extends BaseServer<OneBotEvent> {
             const frame = JSON.parse(String(data)) as OneBotEvent & { echo?: string; status?: string };
             // 动作回包按 echo 认领，超时后到达的回包直接丢弃
             if (typeof frame.echo === "string") {
-                // 媒体动作可能携带完整的 Base64 内容，只记录回包状态
-                logger.debug("收到 OneBot 动作回包:", { echo: frame.echo, status: frame.status });
                 const entry = this.pending.get(frame.echo);
                 // NapCat 受理慢动作时先回 status:"async"，最终结果稍后以同一个 echo 补发
                 if (!entry || frame.status === "async") return;
@@ -166,12 +156,12 @@ class OnebotServer extends BaseServer<OneBotEvent> {
                 entry.resolve(frame);
                 return;
             }
-            logger.info("收到事件:", frame);
             if (frame.post_type !== "message") return;
             await this.dispatch(frame);
         }
         catch (err) {
-            logger.error("解析事件 JSON 失败:", err);
+            if (err instanceof SyntaxError) logger.warn("OneBot 收到无效 JSON，已忽略");
+            else logger.error("OneBot 事件处理失败", err);
         }
     }
 
@@ -179,11 +169,11 @@ class OnebotServer extends BaseServer<OneBotEvent> {
      * 动作 RPC：经反向 WS 下发 OneBot action，按 echo 等回包
      * 无连接 / 发送失败 / 超时 / 断线统一 resolve null，由调用方按各自语义降级
      */
-    private callAction(action: string, params: Record<string, unknown>, quiet = false): Promise<ActionResponse | null> {
+    private callAction(action: string, params: Record<string, unknown>): Promise<ActionResponse | null> {
         return new Promise((resolve) => {
             const socket = this.socket;
             if (!socket || socket.readyState !== WebSocket.OPEN) {
-                logger[quiet ? "warn" : "error"](`OneBotWS 未连接，动作未执行 [${action}]`);
+                logger.warn(`OneBotWS 未连接，动作未执行 [${action}]`);
                 resolve(null);
                 return;
             }
@@ -192,7 +182,7 @@ class OnebotServer extends BaseServer<OneBotEvent> {
                 const entry = this.pending.get(echo);
                 if (!entry) return;
                 this.pending.delete(echo);
-                logger[quiet ? "warn" : "error"](`OneBotWS 动作响应超时 [${action}]`);
+                logger.warn(`OneBotWS 动作响应超时 [${action}]`);
                 entry.resolve(null);
             }, ACTION_TIMEOUT_MS);
             this.pending.set(echo, { resolve, timer });
@@ -202,7 +192,7 @@ class OnebotServer extends BaseServer<OneBotEvent> {
             catch (err) {
                 this.pending.delete(echo);
                 clearTimeout(timer);
-                logger.error(`OneBotWS 动作发送失败 [${action}]:`, err);
+                logger.warn(`OneBotWS 动作发送失败 [${action}]:`, err);
                 resolve(null);
             }
         });
@@ -252,8 +242,8 @@ class OnebotServer extends BaseServer<OneBotEvent> {
                         if (typeof localPath === "string" && localPath !== "") {
                             media.localPath = localPath;
                         }
-                        else {
-                            logger.warn(`OneBotWS get_image 未返回本地路径: ${fileId}`);
+                        else if (fileData) {
+                            logger.warn("OneBot 获取图片未返回本地路径");
                         }
                     }
                     // NapCat 的 summary 通常是表情/图片名（如 "[动画表情]"），模型无需识图也能得体回应
@@ -287,7 +277,7 @@ class OnebotServer extends BaseServer<OneBotEvent> {
                     const messageId = String(event.message_id ?? "");
                     const [record, ptt] = await Promise.all([
                         fileId === "" ? Promise.resolve(null) : this.callAction("get_record", { file: fileId, out_format: "mp3" }),
-                        messageId === "" ? Promise.resolve(null) : this.callAction("fetch_ptt_text", { message_id: messageId }, true),
+                        messageId === "" ? Promise.resolve(null) : this.callAction("fetch_ptt_text", { message_id: messageId }),
                     ]);
                     const text = typeof ptt?.data?.text === "string" ? ptt.data.text : "";
                     const localPath = await saveVoiceFile(record?.data?.base64, record?.data?.file);

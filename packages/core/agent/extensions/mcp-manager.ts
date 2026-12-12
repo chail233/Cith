@@ -72,6 +72,8 @@ class McpConnection {
             if (!this.config.command) throw new Error(`MCP Server ${this.name} 缺少 command 配置`);
             transport = new StdioClientTransport({
                 command: this.config.command,
+                // 子进程的原始 stderr 可能包含请求正文，连接失败由管理器统一报告。
+                stderr: "ignore",
                 args: this.config.args ?? [],
                 env: {
                     // process.env 值类型是 string | undefined，SDK 要求 Record<string, string>，先滤掉 undefined
@@ -98,8 +100,6 @@ class McpConnection {
             transport = new StreamableHTTPClientTransport(new URL(this.config.url), transportOptions);
         }
         else {
-            // 原实现此处仅告警，随后 connect(undefined) 由 SDK 抛错；这里提前显式失败，语义一致
-            this.logger.error(`不支持的传输类型：${transportType}`);
             throw new Error(`不支持的传输类型：${transportType}`);
         }
 
@@ -109,7 +109,7 @@ class McpConnection {
         });
 
         await this.client.connect(transport);
-        this.logger.info(`Connected to MCP Server ${this.name}`);
+        this.logger.debug(`已连接 MCP 服务 ${this.name}`);
     }
 
     async listTools(): Promise<McpToolInfo[]> {
@@ -191,14 +191,14 @@ export class McpClientManager {
             catch (err) {
                 if (connection) {
                     try { await connection.close(); }
-                    catch (closeErr) { this.logger.error(`关闭MCP连接失败： ${serverConfig.name}`, closeErr); }
+                    catch (closeErr) { this.logger.warn(`关闭 MCP 连接失败：${serverConfig.name}`, closeErr); }
                 }
                 this.connections.delete(serverConfig.name);
-                this.logger.error(`MCP连接失败： ${serverConfig.name}`, err);
+                this.logger.warn(`MCP 连接失败，已跳过 ${serverConfig.name}`, err);
             }
         }
         this.initialized = true;
-        this.logger.info("MCP 客户端初始化完成");
+        this.logger.info(`MCP 已连接 ${this.connections.size}/${servers.length} 个服务，发现 ${this.toolServerMap.size} 个工具`);
     }
 
     registerTools(serverName: string, tools: McpToolInfo[]): void {
@@ -264,7 +264,7 @@ export class McpClientManager {
             const { serverName, toolName: originalName } = route;
             const connection = this.connections.get(serverName);
             if (connection) {
-                this.logger.debug(`调用MCP工具 ${toolName} 参数：`, args);
+                this.logger.debug(`调用 MCP 工具 ${serverName}/${originalName}`);
                 return await connection.callTool(originalName, args, signal);
             }
         }
@@ -294,7 +294,7 @@ export class McpClientManager {
     async shutdown(): Promise<void> {
         for (const [name, connection] of this.connections) {
             await connection.close();
-            this.logger.info(`关闭MCP连接 ${name}`);
+            this.logger.debug(`关闭 MCP 连接 ${name}`);
         }
         this.connections.clear();
         this.toolServerMap.clear();

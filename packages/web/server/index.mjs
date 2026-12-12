@@ -32,8 +32,10 @@ const FORWARDABLE_ACTIONS = new Set([
 ]);
 
 const logger = (level, msg) => {
-    const line = `[bff] ${new Date().toISOString()} ${level.toUpperCase()} ${msg}`;
-    if (level === "error") console.error(line); else console.log(line);
+    const line = `[${new Date().toISOString()}] [${level.toUpperCase()}] [BFF] ${msg.slice(0, 240).replace(/[\r\n]+/g, " ")}`;
+    if (level === "error") console.error(line);
+    else if (level === "warn") console.warn(line);
+    else console.log(line);
 };
 
 const bot = new BotApiClient({
@@ -186,7 +188,6 @@ if (fs.existsSync(distDir)) {
         }
         res.sendFile(path.join(distDir, "index.html"));
     });
-    logger("info", `静态资源目录: ${distDir}`);
 }
 
 /**
@@ -197,7 +198,6 @@ async function ensureSslMaterial() {
     const keyPath = path.join(SSL_DIR, "key.pem");
     const certPath = path.join(SSL_DIR, "cert.pem");
     if (fs.existsSync(keyPath) && fs.existsSync(certPath)) {
-        logger("info", `复用已有自签名证书: ${SSL_DIR}`);
         return { key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath) };
     }
     if (!SERVER_IP) {
@@ -225,7 +225,6 @@ async function ensureSslMaterial() {
 const server = SSL_ENABLED ? https.createServer(await ensureSslMaterial(), app) : http.createServer(app);
 server.listen(PORT, () => {
     logger("info", `面板 BFF 开放在端口：${PORT} (${SSL_ENABLED ? "https" : "http"})`);
-    logger("info", `Bot API: ${BOT_WS_URL}`);
 });
 
 async function shutdown() {

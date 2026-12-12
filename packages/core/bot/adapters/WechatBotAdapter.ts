@@ -68,14 +68,12 @@ export default class WechatBotAdapter extends BaseAdapter{
         // 字符串是 text 段的书写糖
         if (typeof message === "string") {
             await this.bot.send(userId, message);
-            logger.info("WechatBot 发送消息:", message);
             return;
         }
         switch (message.type) {
             case "text": {
                 const text = message.data.text ?? "";
                 await this.bot.send(userId, text);
-                logger.info("WechatBot 发送消息:", text);
                 return;
             }
 
@@ -85,13 +83,11 @@ export default class WechatBotAdapter extends BaseAdapter{
                 if (localPath) {
                     const buffer = await readFile(localPath);
                     await this.bot.send(userId, { image: buffer });
-                    logger.info(`WechatBot 发送图片: ${localPath} (${buffer.length} 字节)`);
                     return;
                 }
                 // SDK 的 url 变体会自行下载转发
                 if (media.uri) {
                     await this.bot.send(userId, { url: media.uri });
-                    logger.info("WechatBot 发送图片(URL):", media.uri);
                     return;
                 }
                 return;
@@ -104,12 +100,10 @@ export default class WechatBotAdapter extends BaseAdapter{
                 if (localPath) {
                     const buffer = await readFile(localPath);
                     await this.bot.send(userId, { file: buffer, fileName: name ?? mediaBasename(media) });
-                    logger.info(`WechatBot 发送文件: ${localPath} (${buffer.length} 字节)`);
                     return;
                 }
                 if (media.uri) {
                     await this.bot.send(userId, { url: media.uri, ...(name ? { fileName: name } : {}) });
-                    logger.info("WechatBot 发送文件(URL):", media.uri);
                     return;
                 }
                 return;
@@ -126,7 +120,6 @@ export default class WechatBotAdapter extends BaseAdapter{
             case "tool_approval": {
                 const text = renderApprovalNotice(toApprovalData(message.data));
                 await this.bot.send(userId, text);
-                logger.info("WechatBot 发送工具确认询问:", text);
                 return;
             }
 

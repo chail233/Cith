@@ -63,7 +63,7 @@ export async function checkShellCommand(command: string): Promise<GuardVerdict |
     }
     catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
-        logger.error("guard 审查调用失败:", detail);
+        logger.warn("命令审查请求失败，转人工确认", err);
         return { verdict: "unsure", reason: `guard 调用失败：${detail}` };
     }
 

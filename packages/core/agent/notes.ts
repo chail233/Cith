@@ -153,7 +153,6 @@ export async function runNotesMaintenance(agent: Agent): Promise<void> {
     if (!Number.isFinite(estimated) || estimated <= threshold) return;
 
     const messages = await buildNoteMessages(agent);
-    logger.info("开始笔记维护:", agent.sessionId);
 
     let calls = 0;
     for (let round = 1; round <= NOTE_PASS_MAX_ROUNDS; round++) {
@@ -165,15 +164,13 @@ export async function runNotesMaintenance(agent: Agent): Promise<void> {
             countPrompt += `已超出 ${excess} 条，请优先用 delete_note 删减，直至笔记数量符合上限。`;
         }
         const result = await callLLM({
+            maintenance: "笔记维护",
             model: config.chatModel,
             messages: [...messages, { role: "system", content: countPrompt }],
             temperature: 0.2,
             tools: noteTools.map((t) => t.definition),
         });
-        if (typeof result === "string") {
-            logger.warn("笔记维护请求失败，跳过本轮维护:", result);
-            return;
-        }
+        if (typeof result === "string") return;
         const toolCalls = result.message.tool_calls ?? [];
         if (toolCalls.length === 0 && await getNoteCount() <= config.notesMaxCount) break;
 
@@ -193,5 +190,5 @@ export async function runNotesMaintenance(agent: Agent): Promise<void> {
             if (trimmed > 0) logger.warn(`已裁剪 ${trimmed} 条超额全局笔记`);
         }
     }
-    logger.info(`笔记维护完成：${calls} 次工具调用`);
+    logger.debug(`笔记维护完成：${calls} 次工具调用`);
 }

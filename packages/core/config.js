@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { createLogger } from "./utils/log-output.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -18,14 +19,18 @@ const DEFAULT_NOTES_MAX_COUNT = 50;
 /** 不参与自动持久化的键：Map 结构 / 含机器相关占位符，落盘会把本地值写死 */
 const NO_PERSIST_KEYS = new Set(["members", "mcpServers"]);
 
-/** 密钥类：可持久化但需重启才生效，落盘时提示 */
+/** 可持久化但需重启才生效的键，落盘时提示 */
 const RESTART_KEYS = new Set([
+    "logLevel",
     "aiApiKey", "visionApiKey", "githubToken", "token", "memoryEmbedApiKey", "guardApiKey",
 ]);
 
 
 const baseConfig = {
     // ========== 服务与接入 ==========
+
+    /** 最低日志级别：DEBUG / INFO / WARN / ERROR */
+    logLevel: "INFO",
 
     /** OneBot 反向 WebSocket 服务端口 */
     wsPort: 8080,
@@ -272,11 +277,11 @@ function mergeMcpServers(userList, baseList) {
     const seen = new Set();
     for (const item of userList) {
         if (!isPlainObject(item) || typeof item.name !== "string" || item.name === "") {
-            console.warn("[config] 已忽略缺少 name 的 mcpServers 项");
+            configLogger.warn("[配置] 已忽略缺少 name 的 mcpServers 项");
             continue;
         }
         if (seen.has(item.name)) {
-            console.warn(`[config] mcpServers 名称重复，已忽略后一项：${item.name}`);
+            configLogger.warn(`[配置] mcpServers 名称重复，已忽略后一项：${item.name}`);
             continue;
         }
         seen.add(item.name);
@@ -315,7 +320,9 @@ function readUserConfigFile() {
         data = JSON.parse(text);
     }
     catch (e) {
-        throw new Error(`JSON 解析失败：${e.message}`);
+        // JSON.parse 的错误可能包含配置原文，只保留位置。
+        const position = e.message.match(/position (\d+)/)?.[1];
+        throw new Error(position ? `JSON 解析失败（位置 ${position}）` : "JSON 解析失败");
     }
     if (!isPlainObject(data)) throw new Error("顶层必须是 JSON 对象");
     return data;
@@ -370,15 +377,10 @@ try {
 }
 catch (e) {
     // 静默忽略会让程序带着占位符密钥启动，比启动失败更危险
-    console.error(`
-[config] 用户配置无法解析：${userConfigPath}
-  ${e.message}
-
-  这是配置的唯一来源，已中止启动以免带着默认值运行。
-  修复：检查 JSON 语法（不能有尾逗号；说明文字请写成以 $ 或 _ 开头的键）
-`);
+    createLogger("ERROR").error(`[配置] 用户配置无法解析，已中止启动：${userConfigPath}`, e);
     process.exit(1);
 }
+const configLogger = createLogger(userConfig?.logLevel);
 if (userConfig) mergeUserConfig(baseConfig, userConfig);
 
 /**
@@ -391,11 +393,12 @@ function persistKey(key, value) {
         snapshot = readUserConfigFile();
     }
     catch (e) {
-        console.error(`[config] ${key} 仅本次运行生效：${userConfigPath} 无法解析（${e.message}），拒绝覆盖以免丢配置`);
+        configLogger.error(`[配置] ${key} 仅本次运行生效，无法解析 ${userConfigPath}，已拒绝覆盖`, e);
         return;
     }
     snapshot[key] = value;
     writeUserConfigFile(snapshot);
+    if (RESTART_KEYS.has(key)) configLogger.info(`[配置] ${key} 需要重启后生效`);
 }
 
 // 用 Proxy 包裹导出：只定义 set，读自动透传到 target。
@@ -412,12 +415,8 @@ const config = new Proxy(baseConfig, {
             JSON.stringify(value); // 序列化前校验，坏值不落盘
         }
         catch (e) {
-            console.error(`[config] ${key} 无法序列化，已忽略持久化:`, e.message);
+            configLogger.error(`[配置] ${key} 无法序列化，已忽略持久化`, e);
             return true;
-        }
-
-        if (RESTART_KEYS.has(key)) {
-            console.warn(`[config] ${key} 已持久化`);
         }
 
         persistKey(key, value);

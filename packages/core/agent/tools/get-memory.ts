@@ -1,7 +1,6 @@
 import { makeMemoryUserId, normalizeQueries, searchMemory } from "../long-term-memory.js";
 import { getMemoryStore } from "../../services/memory-store.ts";
 import { formatMemoryTime } from "../../utils/time.js";
-import logger from "../../utils/logger.js";
 import type { ToolContext, ToolDefinition, ToolModule } from "../types.ts";
 import type { RecalledMemory } from "../../services/memory-store.ts";
 
@@ -50,7 +49,6 @@ export async function execute(param: GetMemoryParams, ctx?: ToolContext): Promis
     let recalled: RecalledMemory[];
     if (queries.length > 0) {
         recalled = await searchMemory(userId, [], { queries });
-        logger.debug(`长期记忆按 ${queries.length} 条语句检索:`, queries, recalled);
     }
     else {
         const shortTermMessages = agent.memory.getAll();
@@ -64,7 +62,6 @@ export async function execute(param: GetMemoryParams, ctx?: ToolContext): Promis
         if (userMessages.length === 0) return "没有有效对话记录";
 
         recalled = await searchMemory(userId, userMessages);
-        logger.debug("长期记忆搜索结果:", recalled);
     }
 
     if (recalled.length === 0) return "没有找到相关记忆";

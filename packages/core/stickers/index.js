@@ -57,7 +57,7 @@ export function loadManifest(options = {}) {
         raw = JSON.parse(readFileSync(resolved.fullPath, "utf-8"));
     }
     catch (err) {
-        logger.error(`表情包索引解析失败(${manifestPath}):`, err.message);
+        logger.warn(`表情包索引解析失败(${manifestPath}):`, err);
         return emptyManifest();
     }
     const manifest = normalizeManifest(raw, manifestPath);

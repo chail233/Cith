@@ -99,9 +99,6 @@ class DesktopServer extends BaseServer<DesktopFrame> {
 
         wss.on("listening", () => {
             logger.info(`DesktopServer 已启动: ws://0.0.0.0:${config.desktopPort}`);
-            if (!authEnabled) {
-                logger.warn("桌面端接入未启用鉴权（config.token 未配置），任何能连到该端口的客户端都可伪造消息注入");
-            }
         });
 
         wss.on("error", (err) => {
@@ -121,11 +118,11 @@ class DesktopServer extends BaseServer<DesktopFrame> {
             }
             // 占位阶段只认消息帧，其余（握手 / 心跳）待正式协议定型
             if (frame.type !== "message") return;
-            logger.debug("收到桌面端消息:", frame.messageId, frame.conversationId);
             await this.dispatch(frame, adapter);
         }
         catch (err) {
-            logger.error("处理桌面端消息失败:", err);
+            if (err instanceof SyntaxError) logger.warn("桌面端收到无效 JSON，已忽略");
+            else logger.error("处理桌面端消息失败:", err);
         }
     }
 
@@ -133,8 +130,7 @@ class DesktopServer extends BaseServer<DesktopFrame> {
     private abort(frame: DesktopFrame): void {
         const { space } = this.toEventMeta(frame);
         const id = sessionIdOf(space);
-        const aborted = abortSession(id);
-        logger.info(`桌面端请求中断，会话 ${id}：${aborted ? "已中断" : "没有进行中的任务"}`);
+        if (!abortSession(id)) logger.debug("桌面端请求中断时没有进行中的任务");
     }
 
     protected async toSegments(frame: DesktopFrame): Promise<MessageSegment[]> {

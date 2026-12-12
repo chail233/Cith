@@ -132,7 +132,7 @@ export async function callTool(tool_call, ctx, confirmed = false){
                 requestedByName: ctx?.senderName ?? "未知用户",
             };
         }
-        logger.info(`guard 放行 run_shell: ${verdict.reason}`);
+        logger.debug("审查已放行 run_shell");
     }
 
     const tool = toolMap.get(name);

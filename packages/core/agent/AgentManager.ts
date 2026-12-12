@@ -114,7 +114,7 @@ function retireLeastRecent(): void {
     if (!oldest) return;
     const [id, entry] = oldest;
     agents.delete(id);
-    logger.info(`会话数量达上限，回收最不活跃会话: ${id}`);
+    logger.debug(`会话数量达上限，回收最不活跃会话: ${id}`);
     safeCompress(entry, id);
 }
 
@@ -126,7 +126,7 @@ async function safeCompress(entry: AgentEntry, id: string): Promise<void> {
         await entry.agent.memory.compress();
     }
     catch (err) {
-        logger.error(`会话 ${id} 回收压缩失败:`, err);
+        logger.warn(`会话 ${id} 回收压缩失败:`, err);
     }
     finally {
         entry.agent.saveSnapshot();
@@ -138,7 +138,7 @@ function sweepIdle(): void {
     for (const [id, entry] of agents) {
         if (now - entry.lastActive > IDLE_TTL_MS) {
             agents.delete(id);
-            logger.info(`会话空闲超时，回收: ${id}`);
+            logger.debug(`会话空闲超时，回收: ${id}`);
             safeCompress(entry, id);
         }
     }

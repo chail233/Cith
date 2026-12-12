@@ -158,7 +158,7 @@ export class ChatRecorder {
             this._chars += this._msgChars(msg) - before;
             folded++;
         }
-        if (folded > 0) logger.info(`上下文折叠：${folded} 条工具痕迹，剩余约 ${this._chars} 字`);
+        if (folded > 0) logger.debug(`上下文折叠：${folded} 条工具痕迹，剩余约 ${this._chars} 字`);
         return folded;
     }
 
@@ -180,7 +180,7 @@ export class ChatRecorder {
 
         this._summarizing = true;
         void this._summarize()
-            .catch((err) => logger.warn("上下文摘要失败:", err instanceof Error ? err.message : err))
+            .catch((err) => logger.warn("上下文摘要失败:", err))
             .finally(() => { this._summarizing = false; });
         return true;
     }
@@ -277,7 +277,7 @@ export class ChatRecorder {
         const removed = new Set(older);
         this._messages = this._messages.filter((msg) => !removed.has(msg));
         this._recount();
-        logger.info(`上下文摘要：${older.length} 条消息 → ${facts.length} 条事实，剩余约 ${this._chars} 字`);
+        logger.debug(`上下文摘要：${older.length} 条消息 → ${facts.length} 条事实，剩余约 ${this._chars} 字`);
     }
 
     /**
@@ -288,6 +288,7 @@ export class ChatRecorder {
     async _extractFacts(messages) {
         const lines = messages.map((msg, i) => `${i + 1}.${JSON.stringify(msg).slice(0, 500)}`);
         const result = await callLLM({
+            maintenance: "上下文摘要",
             model: config.chatModel,
             messages: [
                 { role: "system", content: SUMMARY_PROMPT },

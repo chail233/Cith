@@ -83,7 +83,7 @@ export default class Agent {
 
     async run(ctx: Context): Promise<void> {
         if (this.running) {
-            logger.info("会话已有模型请求进行中，跳过本次请求:", this.sessionId);
+            logger.debug("会话已有模型请求进行中，跳过本次请求:", this.sessionId);
             return;
         }
         this.running = true
@@ -171,7 +171,7 @@ export default class Agent {
                 if (!corrected) {
                     corrected = true;
                     this.memory.add({ role: "system", content: { text: `你直接输出了文本而没有调用 send_message，文本不会被发送。请用 send_message 发送这段内容，需要结束时一并调用 finish_turn：「${text.slice(0, 200)}」` } });
-                    logger.warn("模型以纯文本作答，已回填纠偏并重试:", this.sessionId);
+                    logger.debug("模型以纯文本作答，已回填纠偏并重试:", this.sessionId);
                     continue;
                 }
                 logger.warn("纠偏后模型仍以纯文本作答，桥接发送:", this.sessionId);
@@ -286,13 +286,11 @@ export default class Agent {
         const toolChoice: LlmToolChoice = { type: "function", function: { name: replyTool.definition.function.name } };
         const forced = await this.ask(tools, CONVERGE_INSTRUCTION, toolChoice);
         if (typeof forced !== "string" || this.aborted) return forced;
-        logger.warn("强制 tool_choice 请求失败，退回普通请求:", forced);
         return this.ask(tools, CONVERGE_INSTRUCTION);
     }
 
 
     private abortedOutcome(): AbortedOutcome {
-        logger.info("本轮任务已被中断:", this.sessionId);
         this.memory.add({ role: "system", content: { text: "本轮任务被用户中断，未完成的部分不要自动继续，除非用户明确要求" } });
         return { aborted: true };
     }
@@ -358,7 +356,7 @@ export default class Agent {
             return { toolCall, args, output, durationMs: Date.now() - startedAt, ok: true };
         }
         catch (err) {
-            logger.error("AI 工具调用失败:", name, err);
+            logger.warn("工具调用失败", name, err);
             return { toolCall, args, output: `工具 ${name} 执行失败：${errorMessage(err)}`, durationMs: Date.now() - startedAt, ok: false };
         }
     }
@@ -402,21 +400,18 @@ export default class Agent {
     recordToolResult(call: ToolCall, output: string): void {
         this.memory.add({ role: "assistant", content: null, tool_calls: [{ id: call.id, type: "function", function: call.function }] });
         this.memory.add({ role: "tool", tool_call_id: call.id, content: output });
-        logger.info("调用工具:", call.function.name, " 参数：", call.function.arguments, " 结果：", output);
     }
 
 
     recordToolDenial(call: ToolCall, byName: string): void {
         const who = byName.trim() || "管理员";
         this.recordToolResult(call, `工具 ${call.function.name} 的调用被${who}拒绝执行，操作未运行。不要重复发起同一操作，除非用户明确要求。`);
-        logger.info("工具调用被拒绝:", call.function.name, " 参数：", call.function.arguments);
     }
 
 
 
     private recordReply(acts: MessageSegment[]): void {
         if (acts.length === 0) {
-            logger.info("本轮选择不发言:", this.sessionId);
             this.memory.add({ role: "assistant", content: { action: [], note: "本轮选择不发言" } });
             return;
         }
@@ -532,6 +527,7 @@ async function runReplyCall(replyTool: ReplyTool, call: ToolCall, ctx: ToolConte
         return await replyTool.execute(param, ctx);
     }
     catch (err) {
+        logger.error("发言工具执行失败", err);
         return `发言工具执行失败：${errorMessage(err)}`;
     }
 }

@@ -74,8 +74,7 @@ async function checkOllamaEmbedder(): Promise<string | null> {
         return null;
     }
     catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        return `无法连接 Ollama（${baseUrl}）：${detail}`;
+        return `Ollama 探测失败（${err instanceof Error ? err.name : "未知错误"}）`;
     }
 }
 
@@ -95,8 +94,8 @@ async function checkApiEmbedder(): Promise<string | null> {
             body: JSON.stringify({ model: config.memoryEmbedModel, input: ["ping"] }),
         }), config.memoryTimeout, "embedding 接口探测");
         if (!resp.ok) {
-            const text = await resp.text().catch(() => "");
-            return `embedding 接口返回 HTTP ${resp.status}${text ? `：${text.slice(0, 160)}` : ""}`;
+            await resp.body?.cancel();
+            return `embedding 接口返回 HTTP ${resp.status}`;
         }
         const body = await resp.json() as { data?: Array<{ embedding?: unknown }> };
         const dim = Array.isArray(body.data?.[0]?.embedding)
@@ -106,8 +105,7 @@ async function checkApiEmbedder(): Promise<string | null> {
         return null;
     }
     catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        return `无法连接 embedding 接口（${baseUrl}）：${detail}`;
+        return `embedding 接口探测失败（${err instanceof Error ? err.name : "未知错误"}）`;
     }
 }
 
@@ -121,7 +119,7 @@ function checkEmbedder(): Promise<string | null> {
  */
 export async function initMemoryStore(): Promise<Memory | null> {
     if (!config.enableLongTermMemory) {
-        logger.info("长期记忆未启用（enableLongTermMemory=false）");
+        logger.debug("长期记忆未启用（enableLongTermMemory=false）");
         return null;
     }
     if (store) return store;
@@ -163,8 +161,7 @@ export async function initMemoryStore(): Promise<Memory | null> {
             return mem;
         }
         catch (err) {
-            const detail = err instanceof Error ? err.message : String(err);
-            logger.warn("长期记忆初始化失败，本次运行将不使用长期记忆:", detail);
+            logger.warn("长期记忆初始化失败，本次运行将不使用长期记忆:", err);
             return null;
         }
     })();
@@ -264,8 +261,7 @@ export async function maintainMemoryStore(): Promise<void> {
         });
     }
     catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        logger.warn("长期记忆维护失败:", detail);
+        logger.warn("长期记忆维护失败:", err);
     }
     finally {
         maintaining = false;
@@ -300,7 +296,6 @@ export async function closeMemoryStore(): Promise<void> {
         logger.info("长期记忆已关闭");
     }
     catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        logger.warn("长期记忆关闭失败:", detail);
+        logger.warn("长期记忆关闭失败:", err);
     }
 }

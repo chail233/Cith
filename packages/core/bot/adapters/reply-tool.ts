@@ -93,17 +93,25 @@ export function buildReplyTool(
             }
             acts.push({ type, data: isJsonObject(raw.data) ? (raw.data as MessageSegment["data"]) : {} });
         });
-        if (rejected.length > 0) logger.warn("发言工具丢弃了当前通道不支持的段:", rejected.join("；"));
+        if (rejected.length > 0) logger.warn(`发言工具已丢弃 ${rejected.length} 个无效或不支持的消息段`);
         // 一条都没剩下才把原因回给模型；部分可用照发，不让一处笔误吞掉整条回复
         if (acts.length === 0) return rejected.join("；") || "没有可发送的消息段";
 
         if (!ctx?.adapter) return "没有可用的发送通道";
-        logger.info("AI 消息内容:", JSON.stringify({ acts }));
 
         // 执行定义在适配器：合并、节奏、逐段策略由各通道的 sendReply 决定
         const delivery = await ctx.adapter.sendReply(ctx.space, acts);
-        if (delivery.failures.length === 0) return { acts, receipt: "消息已发送" };
-        if (delivery.failures.length >= delivery.attempts) return `消息全部发送失败：${delivery.failures.join("；")}`;
+        const failed = delivery.failures.length;
+        const summary = `${ctx.adapter.channel ?? "当前通道"} 消息投递 ${delivery.attempts} 条，失败 ${failed} 条`;
+        if (failed === 0) {
+            logger.debug(summary);
+            return { acts, receipt: "消息已发送" };
+        }
+        if (failed >= delivery.attempts) {
+            logger.error(summary);
+            return `消息全部发送失败：${delivery.failures.join("；")}`;
+        }
+        logger.warn(summary);
         return { acts, receipt: `消息已发送，但部分失败：${delivery.failures.join("；")}` };
     }
 

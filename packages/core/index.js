@@ -35,9 +35,9 @@ await initSessionStore();
 await extensionRegistry.init();
 
 if (config.enableOnebot) startOneBotServer(runPipeline);
-else logger.info("enableOnebot=false，跳过 QQ 接入服务");
+else logger.debug("enableOnebot=false，跳过 QQ 接入服务");
 if (config.enableWechat) startWechatBotServer(runPipeline);
-else logger.info("enableWechat=false，跳过微信接入");
+else logger.debug("enableWechat=false，跳过微信接入");
 startDesktopServer(runPipeline);
 
 // 启动面板 API WebSocket 服务

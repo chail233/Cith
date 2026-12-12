@@ -123,12 +123,10 @@ export async function addMemory(userId, messages) {
         await withTimeout(enqueueMemoryWrite(() => mem.remember(text, {
             importance: 0.8,
         })));
-        logger.debug(`长期记忆写入成功[${userId}]: ${text.slice(0, 40)}`);
         return true;
     }
     catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        logger.warn("长期记忆写入失败:", detail);
+        logger.warn("长期记忆写入失败:", err);
         return false;
     }
 }
@@ -237,10 +235,6 @@ export async function searchMemory(userId, messages, options = {}) {
                 minSimilarity,
                 halfLifeDays: halfLifeDays > 0 ? halfLifeDays : undefined,
             }));
-            logger.debug(
-                `长期记忆召回「${query.slice(0, 20)}」${hits.length} 条` +
-                `（similarity: ${hits.map((h) => h.similarity.toFixed(3)).join(", ") || "无"}）`,
-            );
             for (const hit of hits) {
                 if (!hit.text) continue;
                 // 同一文本命中多次时保留相似度更高的那条，时间取同一条记录的
@@ -255,11 +249,11 @@ export async function searchMemory(userId, messages, options = {}) {
             }
         }
         catch (err) {
-            const detail = err instanceof Error ? err.message : String(err);
-            logger.warn(`长期记忆搜索失败「${query.slice(0, 20)}」:`, detail);
+            logger.warn("长期记忆搜索失败:", err);
         }
     }
 
+    logger.debug(`长期记忆检索 ${queries.length} 条语句，去重后命中 ${best.size} 条`);
     return [...best.values()]
         .sort((a, b) => b.similarity - a.similarity)
         .slice(0, topK)

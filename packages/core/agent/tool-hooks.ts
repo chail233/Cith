@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context, ToolExecutionEvent } from "../types/index.ts";
 import logger from "../utils/logger.js";
 import type { ToolCall } from "./types.ts";
+import finishTurnTool from "./tools/finish-turn.ts";
 
 type ToolStartEvent = Extract<ToolExecutionEvent, { type: "tool.start" }>;
 type ToolEndEvent = Extract<ToolExecutionEvent, { type: "tool.end" }>;
@@ -21,12 +22,18 @@ export function onToolStart(ctx: Context | undefined, call: ToolCall): ToolStart
 
 /** 执行返回或调用方结束等待时，按开始记录投递终态。 */
 export function onToolEnd(ctx: Context | undefined, start: ToolStartEvent, status: ToolEndEvent["status"], output: string): void {
+    const durationMs = Date.now() - start.startedAt;
+    // 异常由调用方记录，结束轮次的标记也无需逐次输出。
+    if (status === "timeout") logger.warn(`工具 ${start.toolName} 超时，已等待 ${durationMs} 毫秒`);
+    else if (status !== "error" && start.toolName !== finishTurnTool.definition.function.name) {
+        logger.debug(`工具 ${start.toolName} ${status === "aborted" ? "已中断" : "已返回"}，耗时 ${durationMs} 毫秒`);
+    }
     void sendToAdapter(ctx, {
         ...start,
         type: "tool.end",
         status,
         output,
-        durationMs: Date.now() - start.startedAt,
+        durationMs,
     });
 }
 
