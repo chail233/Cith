@@ -32,7 +32,7 @@ function prepare(): void {
     if (typeof config !== "object" || config === null || Array.isArray(config)) {
         throw new Error(`配置的顶层必须是 JSON 对象：${configPath}`);
     }
-    for (const name of ["prompts", "skills", "stickers"]) {
+    for (const name of ["prompts/system.md", "skills", "stickers"]) {
         cpSync(join(root, "dist", name), join(profile, name), { recursive: true, force: false });
     }
 }

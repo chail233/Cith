@@ -1,16 +1,19 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
-import { dirname, join, resolve } from 'path'
-import { randomBytes, randomUUID } from 'crypto'
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { join, resolve } from 'path'
+import { randomBytes } from 'crypto'
 import type { CoreConfig } from '../shared/core-types.ts'
 
-/** 核心约定的系统提示词路径，相对于 CITH_DATA */
-const PROMPT_REL_PATH = 'prompts/system.md'
+// 本地核心停机时也可编辑，复用 Core 的纯文件读写逻辑。
+export {
+    readPersonalityPrompt as readCorePrompt,
+    savePersonalityPrompt as saveCorePrompt,
+} from '../../../core/services/personality-prompt.ts'
 
 /**
  * 本地核心的配置与数据目录管理（不 import electron，便于单元测试）
  * 目录布局（coreDataDir 下）：
  *   config.json      —— core 用户配置层（经 CITH_CONFIG 指向这里）
- *   prompts/         —— 系统提示词（core 经 resolveSrcPath 从 CITH_DATA 读取）
+ *   prompts/         —— 内部系统提示词与用户保存的个性提示词
  *   skills/          —— 技能目录
  *   stickers/        —— 表情包清单与图片
  *   wechatbot/       —— 微信登录凭证（config.wechatStorageDir 指向这里）
@@ -46,46 +49,18 @@ export function ensureCoreData(bundleDir: string, coreDataDir: string): boolean 
         writeCoreConfigFile(coreDataDir, seedConfig(coreDataDir))
         created = true
     }
-    seedDir(bundleDir, coreDataDir, 'prompts')
-    seedDir(bundleDir, coreDataDir, 'skills')
-    seedDir(bundleDir, coreDataDir, 'stickers')
+    seedAsset(bundleDir, coreDataDir, 'prompts/system.md')
+    seedAsset(bundleDir, coreDataDir, 'skills')
+    seedAsset(bundleDir, coreDataDir, 'stickers')
     return created
 }
 
-/** 从安装包整目录播种；目标已存在时跳过（不覆盖用户的本地修改） */
-function seedDir(bundleDir: string, coreDataDir: string, name: string): void {
+/** 只补齐缺失的内置资源，不覆盖已有文件或目录。 */
+function seedAsset(bundleDir: string, coreDataDir: string, name: string): void {
     const from = join(bundleDir, name)
     const to = join(coreDataDir, name)
     if (!existsSync(from) || existsSync(to)) return
     cpSync(from, to, { recursive: true })
-}
-
-export function readCorePrompt(coreDataDir: string): string {
-    try {
-        return readFileSync(join(coreDataDir, PROMPT_REL_PATH), 'utf8')
-    }
-    catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return ''
-        throw err
-    }
-}
-
-export function saveCorePrompt(coreDataDir: string, raw: unknown): string {
-    if (typeof raw !== 'string') throw new Error('提示词必须是文本')
-    const text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
-    const file = join(coreDataDir, PROMPT_REL_PATH)
-    mkdirSync(dirname(file), { recursive: true })
-    // 使用独立的临时文件，避免与核心面板同时保存时互相覆盖临时内容。
-    const tmp = `${file}.${randomUUID()}.tmp`
-    try {
-        writeFileSync(tmp, text, 'utf8')
-        if (existsSync(file)) copyFileSync(file, `${file}.bak`)
-        renameSync(tmp, file)
-    }
-    finally {
-        rmSync(tmp, { force: true })
-    }
-    return text
 }
 
 export function readCoreConfig(coreDataDir: string): CoreConfig {

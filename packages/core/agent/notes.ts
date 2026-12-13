@@ -4,7 +4,7 @@ import logger from "../utils/logger.js";
 import type Agent from "./Agent.ts";
 import type { ChatMessage, ToolCall, ToolContext, ToolModule } from "./types.ts";
 import { addNote, deleteNote, getNoteCount, renderNotesBlock, trimNotes, updateNote } from "../services/notes-store.ts";
-import { readSystemPrompt } from "../services/prompt-store.ts";
+import { readPromptMessages } from "../services/prompt-store.ts";
 import { renderPlanBlock } from "./plan.ts";
 
 const NOTE_PASS_MAX_ROUNDS = 6;
@@ -123,9 +123,7 @@ async function execNoteTool(call: ToolCall): Promise<string> {
  * 稳定段顺序与 Agent.buildMessages 保持一致，末尾附加维护指令
  */
 async function buildNoteMessages(agent: Agent): Promise<ChatMessage[]> {
-    const messages: ChatMessage[] = [];
-    const systemPrompt = readSystemPrompt();
-    if (systemPrompt !== "") messages.push({ role: "system", content: systemPrompt });
+    const messages = readPromptMessages();
 
     const notes = await renderNotesBlock();
     if (notes) messages.push({ role: "system", content: notes });

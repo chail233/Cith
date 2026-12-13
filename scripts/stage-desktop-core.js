@@ -42,6 +42,8 @@ cpSync(dist, bundle, {
     recursive: true,
     filter: (/** @type {string} */ src) => {
         const rel = relative(dist, src).split("\\").join("/");
+        // dist 也可能作为本地运行目录，提示词只允许内置文件入包。
+        if (rel.startsWith("prompts/")) return rel === "prompts/system.md";
         return rel === "" || !EXCLUDED.has(rel);
     },
 });

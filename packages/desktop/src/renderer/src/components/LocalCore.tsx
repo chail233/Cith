@@ -38,7 +38,7 @@ function extractWechatQr(text: string, setQr: (url: string) => void): void {
 const TABS = [
     { id: 'run', label: '运行' },
     { id: 'config', label: '配置' },
-    { id: 'prompt', label: '提示词' },
+    { id: 'prompt', label: '个性提示词' },
     { id: 'logs', label: '日志' },
 ] as const
 
@@ -433,13 +433,14 @@ function PromptTab({ active }: { active: boolean }) {
     return (
         <div className="core-body prompt">
             <header className="pane-head">
-                <h2 className="pane-title"><label htmlFor="core-system-prompt">系统提示词</label></h2>
-                <p className="pane-desc" id="core-prompt-hint">编辑本地核心使用的 Markdown 提示词。保存后在下一轮对话生效，无需重启。</p>
+                <h2 className="pane-title"><label htmlFor="core-personality-prompt">个性提示词</label></h2>
+                <p className="pane-desc" id="core-prompt-hint">设置本地核心的称呼、语气和回复偏好。保存后从下一轮对话生效，清空并保存即可停用。</p>
             </header>
             {savedText !== null ? (
                 <>
                     <textarea
-                        id="core-system-prompt"
+                        id="core-personality-prompt"
+                        placeholder="例如，请叫我小林。回答先说结论，再给出具体步骤。"
                         aria-describedby="core-prompt-hint"
                         className="field-input core-prompt-editor"
                         spellCheck={false}
@@ -453,7 +454,7 @@ function PromptTab({ active }: { active: boolean }) {
                     />
                     <div className="pane-foot core-prompt-actions">
                         <button className="reset-btn" disabled={!dirty || saving} onClick={() => void save()}>
-                            {saving ? '正在保存…' : '保存提示词'}
+                            {saving ? '正在保存…' : '保存个性提示词'}
                         </button>
                         {saveError ? <span className="field-hint failure" role="alert">保存失败：{saveError}</span> : (
                             <span className="field-hint" role="status">{saved ? '已保存' : dirty && !saving ? '有未保存的修改' : ''}</span>
@@ -465,7 +466,7 @@ function PromptTab({ active }: { active: boolean }) {
                     <span className="field-hint failure" role="alert">读取失败：{loadingError}</span>
                     <button className="reset-btn" onClick={() => setLoadingError('')}>重试</button>
                 </div>
-            ) : <span className="field-hint" role="status">正在读取系统提示词…</span>}
+            ) : <span className="field-hint" role="status">正在读取个性提示词…</span>}
         </div>
     )
 }

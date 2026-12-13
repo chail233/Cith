@@ -24,7 +24,7 @@ type Route = "dashboard" | "pricing" | "prompt" | "config" | "logs" | "actions";
 const NAV: { id: Route; label: string; icon: ReactNode }[] = [
     { id: "dashboard", label: "运行状态", icon: <IconPulse /> },
     { id: "pricing", label: "模型价格", icon: <IconCoins /> },
-    { id: "prompt", label: "系统提示词", icon: <IconQuill /> },
+    { id: "prompt", label: "个性提示词", icon: <IconQuill /> },
     { id: "config", label: "配置管理", icon: <IconTune /> },
     { id: "logs", label: "事件日志", icon: <IconList /> },
     { id: "actions", label: "能力清单", icon: <IconZap /> },
@@ -33,7 +33,7 @@ const NAV: { id: Route; label: string; icon: ReactNode }[] = [
 const PAGE_TITLES: Record<Route, string> = {
     dashboard: "运行状态",
     pricing: "模型价格",
-    prompt: "系统提示词",
+    prompt: "个性提示词",
     config: "配置管理",
     logs: "事件日志",
     actions: "能力清单",

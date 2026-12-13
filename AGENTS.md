@@ -46,7 +46,7 @@
 
 **数据根与数据目录**：数据（data/）、提示词（prompts/）、技能（skills/）、表情包（stickers/）与 run_shell 的 cwd 全部锚在 `utils/file-security.js` 的 baseDir 上（默认= 包目录自身）；设 `CITH_DATA` 环境变量可把整个数据根搬到包外——桌面客户端内置 core 即用它把可变数据落进 userData（config.json 仍走 `CITH_CONFIG`，两者独立）。`enableOnebot` / `enableWechat` 开关控制 QQ / 微信接入服务是否启动（默认开；微信无凭证会无限重试登录，内置 core 的本地模式按需关）。
 
-**系统提示词不是配置项**：固定路径 `packages/core/prompts/system.md`，每轮重读，改完即生效；缺失时不注入任何 system 消息。面板通过 prompt 接口写入（带 `.bak` 备份），`set_config` 刻意无法触碰它。
+**提示词不进配置**：内部 `prompts/system.md` 按原路径逐轮重读，不提供管理接口。Web 面板和桌面本地核心只编辑 `prompts/personality.md`，首次保存时创建，保留上一版 `.bak`，不入库、不打包。对话和笔记维护共用 `readPromptMessages()`，非空个性提示词作为独立的 system 消息紧随内部提示词注入。
 
 ## 架构
 

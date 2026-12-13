@@ -6,7 +6,7 @@ import { extensionRegistry } from "./extensions/registry.ts";
 import { runNotesMaintenance } from "./notes.ts";
 import { renderPlanBlock, PlanBoard } from "./plan.ts";
 import { scheduleSessionSave } from "./session-store.ts";
-import { readSystemPrompt } from "../services/prompt-store.ts";
+import { readPromptMessages } from "../services/prompt-store.ts";
 import { renderNotesBlock } from "../services/notes-store.ts";
 import config from "../config.js";
 import logger from "../utils/logger.js";
@@ -215,9 +215,7 @@ export default class Agent {
 
 
     private async buildMessages(): Promise<ChatMessage[]> {
-        const messages: ChatMessage[] = [];
-        const systemPrompt = readSystemPrompt();
-        if (systemPrompt !== "") messages.push({ role: "system", content: systemPrompt });
+        const messages = readPromptMessages();
 
         messages.push({ role: "system", content: `技能列表：${JSON.stringify(skills)}` });
 

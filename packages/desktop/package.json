@@ -1,6 +1,6 @@
 {
     "name": "cith-desktop",
-    "version": "0.14.3",
+    "version": "0.15.0",
     "private": true,
     "description": "Cith desktop client — Electron + React chat UI speaking WebSocket to the core",
     "author": "chail",

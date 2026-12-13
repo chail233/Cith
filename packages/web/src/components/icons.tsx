@@ -39,7 +39,7 @@ export function IconCoins() {
     );
 }
 
-/** 系统提示词：笔 */
+/** 个性提示词：笔 */
 export function IconQuill() {
     return (
         <Svg>

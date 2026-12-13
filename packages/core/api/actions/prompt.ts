@@ -1,11 +1,9 @@
-/**
- * prompt action：系统提示词读取与保存
- *
- * 提示词存于 core/prompts/system.md，保存后下一回合生效（无需重启）。
- */
-import { getPromptDoc, saveSystemPrompt } from "../../services/prompt-store.ts";
+import { baseDir } from "../../utils/file-security.js";
+import { getPersonalityPromptDoc, savePersonalityPrompt } from "../../services/personality-prompt.ts";
 import { registerAction } from "../router.ts";
 
-registerAction("get_prompt", () => getPromptDoc());
-
-registerAction("set_prompt", (params) => saveSystemPrompt(params?.text));
+registerAction("get_personality_prompt", () => getPersonalityPromptDoc(baseDir));
+registerAction("set_personality_prompt", (params) => {
+    savePersonalityPrompt(baseDir, params?.text);
+    return getPersonalityPromptDoc(baseDir);
+});

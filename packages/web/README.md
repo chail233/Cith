@@ -57,7 +57,7 @@ npm run dev             # http://localhost:5173，/api 自动代理到 BFF
 |------|----------|------|
 | 运行状态 | `get_status`（5s 轮询）+ `get_token_usage`（60s 轮询） | 运行时长 / OneBot 在线 / 内存 / Node 版本 + Token 用量与花销（今日 / 近 7 天 / 累计，含缓存命中率）+ 最近事件速览 |
 | 模型价格 | `get_model_pricing` / `set_model_pricing` | 按模型填「元 / 百万 tokens」单价，保存即时生效；未定价模型一键补价 |
-| 系统提示词 | `get_prompt` / `set_prompt` | 在线编辑 `packages/core/prompts/system.md`，保存带 `.bak` 备份，下一轮生效 |
+| 个性提示词 | `get_personality_prompt` / `set_personality_prompt` | 首次保存创建 `prompts/personality.md`，后续保存保留上一版，下一轮生效 |
 | 配置管理 | `get_config` / `set_config` | 脱敏快照展示；非脱敏字段可尝试热改，白名单由 Bot 控制，拒绝原因原样展示 |
 | 事件日志 | `log` 事件流 + `get_logs` | 级别筛选 / 事件类型筛选 / 内容搜索 / 自动滚动；进入页面自动补拉最近 200 条 |
 | 能力清单 | `list_actions`（30s 轮询） | 动态展示 Bot 支持的 action 及说明 |
@@ -91,6 +91,6 @@ packages/web/
 | POST | `/api/login` | `{password}` → `{token}`（未设 `WEB_PASSWORD` 时返回 `required:false`） |
 | GET | `/api/session` | `{required, authed}` 会话探测 |
 | GET | `/api/health` | BFF / Bot 连接状态、最近事件时间戳 |
-| POST | `/api/rpc` | `{action, params}` → Bot 响应；action 仅限白名单（get_status / get_config / set_config / get_prompt / set_prompt / get_logs / list_actions / get_token_usage / get_model_pricing / set_model_pricing） |
+| POST | `/api/rpc` | `{action, params}` → Bot 响应；action 仅限白名单（get_status / get_config / set_config / get_personality_prompt / set_personality_prompt / get_logs / list_actions / get_token_usage / get_model_pricing / set_model_pricing） |
 | GET | `/api/events` | SSE 事件流；`id` 即事件 ts，支持 `Last-Event-ID` 补拉；15s 心跳注释帧 |
 

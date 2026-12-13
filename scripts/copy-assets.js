@@ -20,8 +20,8 @@ const root = resolve(__dirname, "..");
 const srcDir = resolve(root, "packages", "core");
 const distDir = resolve(root, "dist");
 
-/** 需要从 core 同步到 dist 的目录（相对 core）；prompts 是系统提示词文件，与 SKILL.md 一样属于运行期资源 */
-const COPY_DIRS = ["skills", "workspace", "stickers", "prompts"];
+/** 只分发内部系统提示词，避免复制个性提示词、备份或覆盖 dist 下已有的个人内容。 */
+const COPY_ASSETS = ["skills", "workspace", "stickers", "prompts/system.md"];
 
 const USER_CONFIG = "config.json";
 
@@ -39,7 +39,7 @@ function notCompiledFile(source) {
 }
 
 let copied = 0;
-for (const dir of COPY_DIRS) {
+for (const dir of COPY_ASSETS) {
     const from = resolve(srcDir, dir);
     const to = resolve(distDir, dir);
     if (!existsSync(from)) {
@@ -51,7 +51,7 @@ for (const dir of COPY_DIRS) {
     console.log(`[copy-assets] 已拷贝 ${dir} -> dist/${dir}（不含 .js/.ts）`);
 }
 
-console.log(`[copy-assets] 完成，共处理 ${copied} 个目录`);
+console.log(`[copy-assets] 完成，共处理 ${copied} 项资源`);
 
 const configFrom = resolve(srcDir, USER_CONFIG);
 const configTo = resolve(distDir, USER_CONFIG);

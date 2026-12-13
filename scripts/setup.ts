@@ -408,7 +408,7 @@ ${bold("Cith 一键初始化")}
   core/config.json    用户配置（覆盖 core/config.js 的默认值，生产同样适用）
   web/.env            面板 BFF 配置，token 自动与 Bot 对齐
 
-系统提示词不在 config 里：改 core/prompts/system.md（或在面板「系统提示词」页保存）。
+回复偏好可在 Web 面板或桌面端本地核心的「个性提示词」页设置。
 `);
 }
 
@@ -632,23 +632,20 @@ function isBlankList(value: unknown): boolean {
     return value.every((item) => looksPlaceholder(item));
 }
 
-/**
- * 系统提示词检查：提示词没有内置兜底，
- * 文件缺失或为空时 Bot 不会注入任何 system 消息，JSON 输出格式会直接失效。
- */
+/** 检查随 Core 分发的内部系统提示词。个性提示词是可选项，不参与自检。 */
 function reportPromptFile(): void {
     const file = resolve(join(ROOT, "packages", "core"), PROMPT_REL);
     if (!existsSync(file)) {
-        bad(`系统提示词文件缺失：${PROMPT_REL}（Bot 将不注入任何系统提示词）`);
-        note("修复：恢复该文件，或在面板「系统提示词」页保存一次自动创建");
+        bad(`内部系统提示词文件缺失：${PROMPT_REL}`);
+        note("请从当前版本的 Core 恢复该文件");
         return;
     }
     const text = readFileSync(file, "utf8");
     if (text.trim() === "") {
-        bad(`系统提示词为空：${PROMPT_REL}（Bot 将不注入任何系统提示词）`);
+        bad(`内部系统提示词为空：${PROMPT_REL}`);
         return;
     }
-    ok(`系统提示词：${PROMPT_REL}（${Buffer.byteLength(text, "utf8")} 字节，面板可在线编辑）`);
+    ok(`内部系统提示词：${PROMPT_REL}（${Buffer.byteLength(text, "utf8")} 字节）`);
 }
 
 function reportConfig(snapshot: ConfigSnapshot, env: Record<string, string> | null): void {
@@ -898,8 +895,8 @@ function printStartSummary(snapshot: ConfigSnapshot, env: Record<string, string>
     say(`${bold("绑定会话")}`);
     say("  在目标群里 @机器人 发送 #bind（私聊直接发 #bind），无需手抄群号");
     say("");
-    say(`${bold("系统提示词")}`);
-    say(`  ${green(PROMPT_REL)}${dim("（也可在面板「系统提示词」页编辑）")}`);
+    say(bold("个性提示词"));
+    say("  在面板「个性提示词」页设置，保存后下一轮对话生效");
     say(bold("────────────────────────────────────────────"));
     say("");
 }
