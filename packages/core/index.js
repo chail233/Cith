@@ -1,5 +1,5 @@
 import logger from "./utils/logger.js";
-import config, { ensureUserConfig } from "./config.js";
+import config, { ensureUserConfig, legacyMemoryStorePath } from "./config.js";
 import { startOneBotServer } from "./bot/servers/OnebotServer.ts";
 import runPipeline from "./pipeline/index.js";
 import { extensionRegistry } from "./agent/extensions/registry.ts";
@@ -25,7 +25,7 @@ catch (err) {
 runPreflight();
 
 // 异步准备本地记忆服务
-if (config.enableLongTermMemory) void initMemoryStore();
+if (config.enableLongTermMemory) void initMemoryStore(legacyMemoryStorePath);
 
 // 会话快照：加载上一进程遗留的各会话状态，供会话首次被使用时恢复
 await initSessionStore();

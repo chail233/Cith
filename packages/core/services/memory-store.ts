@@ -3,6 +3,7 @@ import config from "../config.js";
 import { baseDir } from "../utils/file-security.js";
 import logger from "../utils/logger.js";
 import { startGomory } from "./gomory.ts";
+import { migrateRememori } from "./rememori-migration.ts";
 
 type Service = Awaited<ReturnType<typeof startGomory>>;
 
@@ -25,6 +26,7 @@ export interface MemoryQueryResult {
 
 let service: Service | null = null;
 let startup: Promise<void> | undefined;
+let migrating = false;
 let controller: AbortController | undefined;
 
 /** 仅暴露通过就绪检查的 HTTP 服务地址。 */
@@ -53,6 +55,11 @@ async function post(path: "/push" | "/query", body: string, signal?: AbortSignal
 
 export async function push(history: string, signal?: AbortSignal): Promise<string> {
     if (!history.trim()) throw new Error("Gomory 写入内容不能为空");
+    // 避免旧事实在新概要之后写入，覆盖较新的关系。
+    if (migrating) {
+        await startup;
+        signal?.throwIfAborted();
+    }
     return post("/push", history, signal);
 }
 
@@ -75,17 +82,28 @@ export async function query(queries: readonly MemoryQuery[], signal?: AbortSigna
     return result;
 }
 
-export function initMemoryStore(): Promise<void> {
+export function initMemoryStore(legacyPath?: string): Promise<void> {
     if (startup) return startup;
     controller = new AbortController();
     const { signal } = controller;
-    startup = startGomory(join(baseDir, "data", "gomory"), config, signal)
-        .then(instance => {
+    const dir = join(baseDir, "data", "gomory");
+    startup = startGomory(dir, config, signal)
+        .then(async instance => {
             service = instance;
             void instance.closed.then(() => {
                 if (service === instance) service = null;
                 if (!signal.aborted) logger.warn("Gomory 意外退出，长期记忆服务已断开");
             });
+            if (legacyPath && !signal.aborted) {
+                migrating = true;
+                try {
+                    await migrateRememori(legacyPath, dir, text => post("/push", text, signal), signal);
+                } catch (err) {
+                    if (!signal.aborted) logger.warn("旧记忆迁移未完成，下次启动重试", err);
+                } finally {
+                    migrating = false;
+                }
+            }
         })
         .catch(err => {
             if (!signal.aborted) logger.warn("Gomory 启动失败，核心将继续运行", err);

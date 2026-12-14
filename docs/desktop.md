@@ -19,7 +19,7 @@
 
 1. 在 **本地核心 → 运行** 点「打开核心配置目录」，记下目标位置。停止两个 Core，备份源数据和目标目录。
 2. 将旧 `config.json` 和 `data/` 复制进去，按需复制 `prompts/`、`skills/`、`stickers/` 和 `workspace/`。旧路径默认在 `packages/core/`（`npm start`）或 `dist/`（`npm run start:dist`），Docker 版默认在部署目录的 `profile/`。有 `CITH_CONFIG` 或 `CITH_DATA` 时以这些配置为准。
-3. 单独保留旧记忆文件备份，当前版本不会自动导入。迁移微信时，从旧日志找到凭证目录，复制到 `wechatbot/`，并把 `wechatStorageDir` 设为新目录的绝对路径。
+3. 启用长期记忆后，Gomory 将[分批导入旧记忆](configuration.md#gomory-本地服务)，完成后保留改名的原文件。迁移微信时，从旧日志找到凭证目录，复制到 `wechatbot/`，并把 `wechatStorageDir` 设为新目录的绝对路径。
 4. 换机器时检查模型和 NapCat 的地址。启动本地核心，发条消息并查看 **日志**。
 
 `data/` 包含长期记忆、笔记和定时任务。QQ、微信的聊天记录不会出现在桌面侧栏。

@@ -345,6 +345,10 @@ catch (e) {
     process.exit(1);
 }
 const configLogger = createLogger(userConfig?.logLevel);
+// 仅供启动迁移使用，不将旧配置写回默认配置或暴露给面板。
+export const legacyMemoryStorePath = typeof userConfig?.memoryStorePath === "string" && userConfig.memoryStorePath.trim()
+    ? userConfig.memoryStorePath
+    : "data/rememori/memory.mem";
 if (userConfig) mergeUserConfig(baseConfig, userConfig);
 
 /**
