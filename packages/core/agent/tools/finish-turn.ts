@@ -7,7 +7,7 @@ const finishTurnTool: ToolModule = {
         type: "function",
         function: {
             name: FINISH_TURN_TOOL_NAME,
-            description: "结束当前 Agent 循环，无需参数，可以和其他工具组合调用，务必在任务结束时调用，",
+            description: "本批执行后结束对话轮次。与最终发言同批调用，沉默时单独调用。还需查看工具结果或继续工作时不要调用。",
             parameters: { type: "object", properties: {}, additionalProperties: false },
         },
     },
