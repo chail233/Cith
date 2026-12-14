@@ -38,7 +38,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+
   smoke:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

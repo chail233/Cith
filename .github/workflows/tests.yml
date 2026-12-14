@@ -1,0 +1,40 @@
+name: Run tests
+
+on:
+  workflow_call:
+  # 单独修改测试时也要验证，避免触发打包和发布。
+  push:
+    branches: [master]
+    paths:
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+  pull_request:
+    paths:
+      - 'tests/**'
+      - 'packages/desktop/**'
+      - 'packages/ui/**'
+      - '.github/workflows/tests.yml'
+      - '.github/workflows/desktop-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: 安装测试依赖
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci
+      - name: 运行全量测试
+        run: npm test
