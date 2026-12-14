@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import type { UiSettings } from '../../../shared/settings.ts'
 import type { DesktopApi } from '../../../preload/api.ts'
 import type { CoreLogLine, CoreStatus } from '../../../shared/core-types.ts'
-import { CFG_GROUPS, loadCoreDraft, toCorePatch, type CoreDraft, type FieldSpec } from '../core-config.ts'
+import { CFG_GROUPS, gomoryPreview, loadCoreDraft, toCorePatch, type CoreDraft, type FieldSpec } from '../core-config.ts'
 import { ActionRow, FieldRow, OptionRow, SwitchRow } from './rows'
 import { CloseIcon } from './icons'
 import './LocalCore.css'
@@ -285,6 +285,7 @@ function ConfigTab({ draft, onEdit, onSave, configError, savedHint }: {
 }) {
     const [group, setGroup] = useState(CFG_GROUPS[0])
     const active = CFG_GROUPS.find((g) => g.id === group.id) ?? CFG_GROUPS[0]
+    const preview = active.id === 'memory' && draft?.enableLongTermMemory ? gomoryPreview(draft) : null
 
     function renderField(field: FieldSpec) {
         if (field.showIf && String(draft?.[field.showIf.key]) !== field.showIf.equals) return null
@@ -330,6 +331,7 @@ function ConfigTab({ draft, onEdit, onSave, configError, savedHint }: {
                     <input
                         className="field-input"
                         type={field.kind === 'secret' ? 'password' : 'text'}
+                        aria-label={field.label}
                         inputMode={field.kind === 'number' ? 'decimal' : undefined}
                         value={value}
                         placeholder={field.placeholder}
@@ -363,7 +365,29 @@ function ConfigTab({ draft, onEdit, onSave, configError, savedHint }: {
                     <h2 className="pane-title">{active.label}</h2>
                     <p className="pane-desc">{active.desc}</p>
                 </header>
-                {draft ? (
+                {draft && active.id === 'memory' ? (
+                    <>
+                        <div className="pane-card gomory-settings">
+                            {active.fields.filter(f => f.key !== 'notesMaxCount').map(renderField)}
+                            {preview && (
+                                <div className="field-wide gomory-preview">
+                                    <div className="switch-text" role="status">
+                                        <span className="field-label">沿用对话模型 · {draft.chatModel.trim() || '核心默认模型'}</span>
+                                        <span className={`field-hint${preview.warning ? ' failure' : ''}`}>{preview.hint}</span>
+                                    </div>
+                                    {preview.mode !== 'chat' && (
+                                        <button className="reset-btn" onClick={() => onEdit({ gomoryApiUrl: '', gomoryApiKey: '' })}>
+                                            清空并沿用对话配置
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        <div className="pane-card">
+                            {active.fields.filter(f => f.key === 'notesMaxCount').map(renderField)}
+                        </div>
+                    </>
+                ) : draft ? (
                     <div className="pane-card">
                         {active.fields.map(renderField)}
                     </div>

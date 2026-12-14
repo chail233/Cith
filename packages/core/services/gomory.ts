@@ -6,11 +6,25 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import logger from "../utils/logger.js";
 import { prepareGomory } from "./gomory-release.ts";
+import { gomoryEndpointMode } from "../utils/gomory-config.ts";
 
 interface ModelConfig {
     llmApiUrl: string;
     aiApiKey: string;
     chatModel: string;
+    gomoryApiUrl?: unknown;
+    gomoryApiKey?: unknown;
+}
+
+export function resolveGomorySettings(config: ModelConfig) {
+    const url = typeof config.gomoryApiUrl === "string" ? config.gomoryApiUrl.trim() : "";
+    const key = typeof config.gomoryApiKey === "string" ? config.gomoryApiKey.trim() : "";
+    const custom = gomoryEndpointMode(url, key) === "custom";
+    return {
+        base_url: (custom ? url : config.llmApiUrl.trim()).replace(/\/chat\/completions\/?(?=[?#]|$)/, ""),
+        api_key: custom ? key : config.aiApiKey,
+        model: config.chatModel,
+    };
 }
 
 async function localPort(): Promise<number> {
@@ -77,11 +91,7 @@ export async function startGomory(dir: string, model: ModelConfig, signal: Abort
     const release = await prepareGomory(dir, signal);
     signal.throwIfAborted();
     const configPath = join(dir, `config-${randomUUID()}.json`);
-    const settings = {
-        base_url: model.llmApiUrl.trim().replace(/\/chat\/completions\/?$/, ""),
-        api_key: model.aiApiKey,
-        model: model.chatModel,
-    };
+    const settings = resolveGomorySettings(model);
     try {
         // 密钥不进入命令行，子进程读完配置后立即移除临时文件。
         await writeFile(configPath, JSON.stringify(settings), { flag: "wx", mode: 0o600 });

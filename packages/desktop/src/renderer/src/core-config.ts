@@ -1,4 +1,5 @@
 import type { CoreConfig } from '../../shared/core-types.ts'
+import { gomoryEndpointMode } from '../../../../core/utils/gomory-config.ts'
 
 /** 本地核心配置表单的纯逻辑：分组定义、草稿加载与差量解析（无 JSX，可被 node 直接跑） */
 
@@ -39,6 +40,8 @@ export type CoreDraft = {
     chatSummaryThresholdTokens: string
     notesMaxCount: string
     enableLongTermMemory: boolean
+    gomoryApiUrl: string
+    gomoryApiKey: string
     shellGate: string
     mcpServers: string
     githubToken: string
@@ -153,10 +156,12 @@ export const CFG_GROUPS: FieldGroup[] = [
     {
         id: 'memory',
         label: '记忆',
-        desc: '全局笔记与 Gomory 本地服务。',
+        desc: '保存后重启本地核心生效。关闭长期记忆不会删除已有数据，也不影响全局笔记。',
         fields: [
-            { kind: 'number', key: 'notesMaxCount', label: '笔记条数上限 (notesMaxCount)', hint: '由模型先删减；维护轮次用完后仍超限则删除最早添加的多余笔记' },
-            { kind: 'switch', key: 'enableLongTermMemory', label: '长期记忆（Gomory）', hint: '核心启动时从 GitHub 检查更新并运行本地服务。中期概要更新时，将上一版提交给配置的模型提取长期记忆。' },
+            { kind: 'switch', key: 'enableLongTermMemory', label: '长期记忆（Gomory）', hint: '核心启动时从 GitHub 检查更新。每次中期概要变化时，Gomory 将上一版概要发给模型提取记忆，供后续对话查询。', wide: true },
+            { kind: 'text', key: 'gomoryApiUrl', label: '模型 API 地址（可选）', placeholder: 'https://api.example.com/v1', showIf: { key: 'enableLongTermMemory', equals: 'true' } },
+            { kind: 'secret', key: 'gomoryApiKey', label: 'API Key（可选）', placeholder: '与模型地址配套的密钥', showIf: { key: 'enableLongTermMemory', equals: 'true' } },
+            { kind: 'number', key: 'notesMaxCount', label: '全局笔记条数上限', hint: '超过上限时先由模型整理，仍超限则移除最早添加的笔记。', wide: true },
         ],
     },
     {
@@ -218,10 +223,24 @@ export function loadCoreDraft(cfg: CoreConfig): CoreDraft {
         chatSummaryThresholdTokens: String(num(cfg.chatSummaryThresholdTokens, 12000)),
         notesMaxCount: String(num(cfg.notesMaxCount, 50)),
         enableLongTermMemory: bool(cfg.enableLongTermMemory, true),
+        gomoryApiUrl: typeof cfg.gomoryApiUrl === 'string' ? cfg.gomoryApiUrl : '',
+        gomoryApiKey: typeof cfg.gomoryApiKey === 'string' ? cfg.gomoryApiKey : '',
         shellGate: cfg.shellGate === 'open' ? 'open' : 'guard',
         mcpServers: Array.isArray(cfg.mcpServers) ? JSON.stringify(cfg.mcpServers, null, 2) : '',
         githubToken: cfg.githubToken == null ? '' : String(cfg.githubToken),
     }
+}
+
+export function gomoryPreview(draft: CoreDraft) {
+    const mode = gomoryEndpointMode(draft.gomoryApiUrl, draft.gomoryApiKey)
+    const hints = {
+        chat: '将沿用对话的地址和密钥。如需独立接口，请同时填写两项。',
+        custom: '将使用上方的独立地址和密钥。请确认该接口支持对话模型。',
+        incomplete: '地址和密钥需同时填写。当前配置将沿用对话的地址和密钥。',
+        invalidUrl: '请填写有效的 HTTP 或 HTTPS 地址。当前配置将沿用对话的地址和密钥。',
+        invalidKey: '请填写有效密钥。当前配置将沿用对话的地址和密钥。',
+    }
+    return { mode, hint: hints[mode], warning: mode !== 'chat' && mode !== 'custom' }
 }
 
 /**

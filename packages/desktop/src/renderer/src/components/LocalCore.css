@@ -97,6 +97,41 @@
     grid-column: 1 / -1;
 }
 
+.cfg-pane .gomory-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    container-type: inline-size;
+}
+
+@container (max-width: 460px) {
+    .gomory-settings > .field-row {
+        grid-column: 1 / -1;
+    }
+}
+
+.gomory-settings .field-hint {
+    max-width: none;
+}
+
+.gomory-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--bg-3);
+    overflow-wrap: anywhere;
+}
+
+.gomory-preview .switch-text {
+    flex: 1 1 240px;
+}
+
+.gomory-preview .reset-btn {
+    color: var(--accent);
+    padding: 7px 10px;
+}
+
 /* 配置表单的 JSON 编辑区（field-input 的等宽加高变体） */
 .core-textarea {
     min-height: 96px;

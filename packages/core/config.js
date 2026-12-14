@@ -23,6 +23,7 @@ const NO_PERSIST_KEYS = new Set(["members", "mcpServers"]);
 const RESTART_KEYS = new Set([
     "logLevel",
     "aiApiKey", "visionApiKey", "githubToken", "token", "guardApiKey",
+    "gomoryApiUrl", "gomoryApiKey",
 ]);
 
 
@@ -148,6 +149,10 @@ const baseConfig = {
 
     /** 长期记忆开关 */
     enableLongTermMemory: true,
+
+    /** Gomory 的 OpenAI 兼容地址与密钥需成对配置，任一无效则整组使用聊天配置。 */
+    gomoryApiUrl: "",
+    gomoryApiKey: null,
 
     // ========== 工具安全 ==========
 

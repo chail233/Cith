@@ -33,7 +33,9 @@ Core 启动时会创建缺失的配置文件，并将缺少的字段（包括 `w
 
 ## Gomory 本地服务
 
-开启后，Core 在后台检查 GitHub 最新发布（含预发行版），为 Windows 或 Linux x64 下载并校验 SHA-256。程序、版本记录与数据库存放在数据根下的 `data/gomory/`。离线时可复用已校验的本地版本。服务复用文本模型配置，仅监听本机动态端口，随 Core 退出。旧记忆文件不会自动导入或删除。
+开启后，Core 在后台检查 GitHub 最新发布（含预发行版），为 Windows 或 Linux x64 下载并校验 SHA-256。程序、版本记录与数据库存放在数据根下的 `data/gomory/`。离线时可复用已校验的本地版本。服务仅监听本机动态端口，随 Core 退出。旧记忆文件不会自动导入或删除。
+
+Gomory 提取记忆时沿用 `chatModel`。可同时设置 `gomoryApiUrl` 和 `gomoryApiKey`，重启 Core 后生效。地址支持 OpenAI 兼容的 HTTP(S) 基础地址或完整的 `/chat/completions` 地址。任一项缺失或格式无效时，两项一起回退到 `llmApiUrl` 和 `aiApiKey`。启动时只检查配置格式，服务端鉴权失败不会自动切换端点。
 
 ## 个性提示词
 
