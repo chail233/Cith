@@ -92,7 +92,7 @@ NapCat(反向WS) / 微信(长轮询) / 桌面客户端(自开WS, DesktopServer)
 
 - **短期**：会话消息，超过 `chatSummaryThresholdTokens`（12000）→ 一轮 run 结束后**后台静默摘要**（不阻塞下一轮）；事实抽取按 `KEEP_TAIL_RATIO = 0.3` 保留最新尾部。摘要提示词（`recorder.js` 的 `SUMMARY_PROMPT`）交代输入是带序号的结构化 JSON 消息（user 的 name/id/time/message 段、assistant 的 action、assistant.tool_calls 与 tool 的调用及结果、system 的注入说明），要求事实以第一人称「我」自述（概要下一轮会被模型自己读回）、对方用 name/id 指名、相对时间换算成具体日期；消息按 500 字符截断送入，提示词已声明残缺处不要臆测。
 - **中期**：滚动保留最近 `MAX_SUMMARY_FACTS = 60` 条事实（`#sm` 查看）。
-- **长期**：启用时由 `services/memory-store.ts` 管理 Gomory 的本机 HTTP 地址与生命周期，`services/gomory-release.ts` 检查 GitHub 发布并校验程序。当前只启动服务，`addMemory` 和 `searchMemory` 暂未实现。
+- **长期**：启用时由 `services/memory-store.ts` 管理 Gomory 的本机 HTTP 地址与生命周期，`services/gomory-release.ts` 检查 GitHub 发布并校验程序。中期概要变化前，记录器将非空旧概要原样传给 `addMemory`，写入失败时保留旧概要和消息。`get_memory` 通过 `searchMemory` 批量查询有向关系，向模型返回命中关系和更新时间。
 - **工作预算**：`compactIfNeeded(contextBudgetTokens = 24000)` 在每次请求前把最旧的工具调用参数与结果折叠成 `[已折叠]…` 摘要（纯内存、幂等；协议骨架 `assistant.tool_calls` 与对应 `tool` 消息原样保留、只压缩大文本字段——整条删除会破坏调用配对，模型可重新调用工具找回内容）。
 
 ### 面板 API 与 Web 面板

@@ -156,7 +156,7 @@ export const CFG_GROUPS: FieldGroup[] = [
         desc: '全局笔记与 Gomory 本地服务。',
         fields: [
             { kind: 'number', key: 'notesMaxCount', label: '笔记条数上限 (notesMaxCount)', hint: '由模型先删减；维护轮次用完后仍超限则删除最早添加的多余笔记' },
-            { kind: 'switch', key: 'enableLongTermMemory', label: '启动 Gomory', hint: '核心启动时从 GitHub 检查更新并运行本地服务，暂未接入记忆读写。' },
+            { kind: 'switch', key: 'enableLongTermMemory', label: '长期记忆（Gomory）', hint: '核心启动时从 GitHub 检查更新并运行本地服务。中期概要更新时，将上一版提交给配置的模型提取长期记忆。' },
         ],
     },
     {

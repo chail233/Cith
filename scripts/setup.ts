@@ -720,7 +720,7 @@ async function collectAnswers(p: Prompter): Promise<SetupAnswers> {
         visionModel = await p.ask("识图模型名称", { default: chatModel });
     }
 
-    heading("Gomory 本地服务（可选，暂未接入记忆读写）");
+    heading("Gomory 长期记忆（可选，更新中期概要时将上一版交给文本模型处理）");
     const enableLongTermMemory = await p.confirm("启动时从 GitHub 检查更新并运行 Gomory？", false);
     heading("QQ 接入（NapCat）");
     note("NapCat 与 Bot 同机时，反向 WS 用 127.0.0.1 即可，无需放行防火墙");

@@ -57,10 +57,3 @@ test("Gomory 校验首次下载、复用、版本升级、损坏修复和离线�
     await rm(next.path);
     await assert.rejects(prepare(), /离线/);
 });
-
-test("长期记忆仅保留尚未接入的两个接口", async () => {
-    const memory = await import("../packages/core/agent/long-term-memory.ts");
-    assert.deepEqual(Object.keys(memory), ["addMemory", "searchMemory"]);
-    await assert.rejects(memory.addMemory(), /尚未接入/);
-    await assert.rejects(memory.searchMemory(), /尚未接入/);
-});

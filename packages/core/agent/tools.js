@@ -5,6 +5,7 @@ import { onToolStart, onToolEnd } from "./tool-hooks.ts";
 import { checkShellCommand } from "./shell-guard.ts";
 
 import finishTurnTool from "./tools/finish-turn.ts";
+import getMemoryTool from "./tools/get-memory.ts";
 import listStickersTool from "./tools/list-stickers.ts";
 import managePlanTool from "./tools/manage-plan.ts";
 import scheduleTool from "./tools/schedule.ts";
@@ -18,6 +19,7 @@ import useToolTool from "./tools/use-tool.ts";
  * 工具表应尽可能保持稳定，避免频繁变化
  */
 const toolRegistry = [
+    ...(config.enableLongTermMemory ? [getMemoryTool] : []),
     listStickersTool,
     managePlanTool,
     scheduleTool,

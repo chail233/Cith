@@ -1,6 +1,7 @@
 import config from "../config.js";
 import logger from "../utils/logger.js";
 import { callLLM } from "./client.ts";
+import { addMemory } from "./long-term-memory.ts";
 import { extractText } from "../utils/extractText.ts";
 
 const CHARS_PER_TOKEN = 2.5;
@@ -241,7 +242,7 @@ export class ChatRecorder {
     /**
      * 摘要主体：把较旧的对话提取成事实清单
      * - 先快照：摘要期间新到的消息不参与本次摘要，也不会被误删
-     * - 提取到事实后更新概要并移除原文；模型调用失败时原文原样保留
+     * - 更新概要前把上一版交给长期记忆，摘要或写入失败时保留原文
      */
     async _summarize() {
         const epoch = this._epoch;
@@ -261,11 +262,18 @@ export class ChatRecorder {
 
         // clear() 期间完成的摘要不再回写，避免清空后概要又凭空出现
         if (epoch !== this._epoch) return;
+        const previous = this._midSummary;
         const merged = [];
-        for (const fact of [...parseFacts(this._midSummary), ...facts]) {
+        for (const fact of [...parseFacts(previous), ...facts]) {
             if (!merged.includes(fact)) merged.push(fact);
         }
-        this._midSummary = merged.slice(-MAX_SUMMARY_FACTS).join("\n");
+        const next = merged.slice(-MAX_SUMMARY_FACTS).join("\n");
+        if (config.enableLongTermMemory && previous.trim() && previous !== next) {
+            const saved = await addMemory(previous);
+            // 写入期间也可能发生清空，不能把已过期的概要写回。
+            if (!saved || epoch !== this._epoch) return;
+        }
+        this._midSummary = next;
 
         const removed = new Set(older);
         this._messages = this._messages.filter((msg) => !removed.has(msg));

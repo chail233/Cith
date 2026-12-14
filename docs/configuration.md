@@ -25,7 +25,7 @@ Core 启动时会创建缺失的配置文件，并将缺少的字段（包括 `w
 | `llmApiUrl` / `aiApiKey` / `chatModel` | 文本模型端点、密钥与模型名（OpenAI 兼容） |
 | `visionApiKey` / `visionModel` | 识图模型（缺省回落文本模型配置） |
 | `notesMaxCount` | 全局笔记条数上限（正整数，默认 50）。笔记维护时优先由模型删减，6 次维护请求用完后仍超限则删除最早添加的多余笔记 |
-| `enableLongTermMemory` | 启动 Gomory 本地服务（默认开，重启生效）。当前仅管理服务，尚未接入记忆读写 |
+| `enableLongTermMemory` | 启动 Gomory 本地服务（默认开，重启生效）。中期概要变化时，将上一版完整概要交给配置的文本模型提取长期记忆。首次生成概要时跳过，写入失败则保留原消息和旧概要。 |
 | `web` | 面板 API：`port`（2145）/ `path` / `token` / `logBufferSize` |
 | `desktopPort` | 桌面客户端 WS 端口（默认 2147，token 与 NapCat 共用） |
 | `shellGate` / `guard*` | `run_shell` 门禁模式（`guard` / `open`）与 guard 模型端点 |
