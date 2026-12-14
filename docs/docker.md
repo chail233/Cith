@@ -26,7 +26,7 @@ GitHub Actions 会将 `master` 上通过容器测试的镜像发布到 GHCR。�
 - **桌面客户端**：宿主机上的客户端默认连 `ws://127.0.0.1:2147`，使用同一个接入 token。
 - **远程连接**：默认端口只发布到宿主机回环地址。通过 Compose 的 `.env` 或 shell 环境把对应的 `CITH_ONEBOT_BIND` 或 `CITH_DESKTOP_BIND` 设为宿主机的内网 IP。可用 `CITH_ONEBOT_PORT` 和 `CITH_DESKTOP_PORT` 修改宿主机端口。迁入配置若改过容器内的 `wsPort` 或 `desktopPort`，还要相应调整 `compose.yaml` 的映射目标。改完执行 `docker compose up -d`。
 - **微信**：首次登录或会话过期时，从 `docker compose logs -f core` 获取扫码链接。迁移时把旧凭证放进 `profile/wechatbot/`，并将 `wechatStorageDir` 设成 `/app/profile/wechatbot`。
-- **模型和扩展服务**：模型、Ollama 和自定义 MCP 的地址应从容器内可达，容器内的 `127.0.0.1` 指向容器本身。向导默认关闭长期记忆，配置好 embedding 后可在 `profile/config.json` 启用。
+- **模型和扩展服务**：模型和自定义 MCP 的地址应从容器内可达，容器内的 `127.0.0.1` 指向容器本身。向导默认关闭长期记忆，可在 `profile/config.json` 启用。
 
 ## 重启和升级
 

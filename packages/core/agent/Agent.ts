@@ -61,7 +61,7 @@ export interface SessionUsageStats {
 }
 
 export default class Agent {
-    /** 会话 ID（{from}:{id}），同时作为长期记忆的派生键 */
+    /** 会话 ID（{from}:{id}） */
     readonly sessionId: string;
     readonly memory: ChatRecorder;
     readonly planBoard = new PlanBoard();

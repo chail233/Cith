@@ -10,7 +10,7 @@ import { startDesktopServer } from "./bot/servers/DesktopServer.ts";
 import { startScheduler, stopScheduler } from "./services/scheduler.js";
 import { wakeUp } from "./services/wake.js";
 import { runPreflight } from "./services/preflight.ts";
-import { initMemoryStore, maintainMemoryStore, closeMemoryStore } from "./services/memory-store.ts";
+import { initMemoryStore, closeMemoryStore } from "./services/memory-store.ts";
 import { initSessionStore, flushSessionSaves } from "./agent/session-store.ts";
 
 logger.info("SunbatwoBot 启动中...");
@@ -24,9 +24,8 @@ catch (err) {
 
 runPreflight();
 
-// 长期记忆：进程内单例
-await initMemoryStore();
-void maintainMemoryStore();
+// 异步准备本地记忆服务
+if (config.enableLongTermMemory) void initMemoryStore();
 
 // 会话快照：加载上一进程遗留的各会话状态，供会话首次被使用时恢复
 await initSessionStore();

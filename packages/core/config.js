@@ -22,7 +22,7 @@ const NO_PERSIST_KEYS = new Set(["members", "mcpServers"]);
 /** 可持久化但需重启才生效的键，落盘时提示 */
 const RESTART_KEYS = new Set([
     "logLevel",
-    "aiApiKey", "visionApiKey", "githubToken", "token", "memoryEmbedApiKey", "guardApiKey",
+    "aiApiKey", "visionApiKey", "githubToken", "token", "guardApiKey",
 ]);
 
 
@@ -144,53 +144,10 @@ const baseConfig = {
     /** 全局笔记条数上限：维护轮次用完后删除最早添加的超额笔记 */
     notesMaxCount: DEFAULT_NOTES_MAX_COUNT,
 
-    // ========== 长期记忆（rememori） ==========
+    // ========== 长期记忆（Gomory） ==========
 
     /** 长期记忆开关 */
     enableLongTermMemory: true,
-
-    /** 记忆文件路径 */
-    memoryStorePath: "data/rememori/memory.mem",
-
-    /**
-     * embedding 提供方：
-     * - "ollama"：本地 Ollama（memoryOllamaUrl + memoryEmbedModel）
-     * - "openai"：任意 OpenAI 兼容 /embeddings 接口（memoryEmbedBaseUrl + memoryEmbedApiKey + memoryEmbedModel）
-     */
-    memoryEmbedProvider: "ollama",
-
-    /** Ollama 服务地址（memoryEmbedProvider 为 "ollama" 时生效） */
-    memoryOllamaUrl: "http://localhost:11434",
-
-    /** OpenAI 兼容接口地址（memoryEmbedProvider 为 "openai" 时生效），留空则用 OpenAI 官方 */
-    memoryEmbedBaseUrl: "",
-
-    /** OpenAI 兼容接口密钥（memoryEmbedProvider 为 "openai" 时必填） */
-    memoryEmbedApiKey: null,
-
-    /** embedding 模型名（ollama 如 bge-m3 */
-    memoryEmbedModel: "bge-m3",
-
-    /** 召回：原始余弦相似度底线（换 embedding 模型后需重新实测） */
-    memoryMinSimilarity: 0.5,
-
-    /** 召回：最大召回数量 */
-    memorySearchTopK: 10,
-
-    /** 召回：时间衰减半衰期（天），0 表示不衰减 */
-    memoryHalfLifeDays: 15,
-
-    /** 记忆操作超时（毫秒），避免 Ollama 无响应卡住对话 */
-    memoryTimeout: 15000,
-
-    /** 每成功写入多少条记忆执行一次维护（prune + 容量淘汰 + compact），0 表示只在启动时维护 */
-    memoryMaintainEveryWrites: 100,
-
-    /** 记忆条数上限：超出部分按 importance 升序、创建时间升序淘汰，0 表示不限 */
-    memoryMaxRecords: 2000,
-
-    /** 长期记忆命名空间前缀（后接会话 ID） */
-    memoryUserIdPrefix: "SunBot",
 
     // ========== 工具安全 ==========
 
@@ -301,6 +258,8 @@ function mergeMcpServers(userList, baseList) {
 function mergeUserConfig(target, source) {
     for (const [key, raw] of Object.entries(source)) {
         if (isCommentKey(key)) continue;
+        // 忽略旧版向量记忆配置，保留用户文件中的原值。
+        if (/^memory[A-Z]/.test(key) && !Object.hasOwn(target, key)) continue;
         if (key === "mcpServers") {
             target.mcpServers = mergeMcpServers(raw, target.mcpServers ?? []);
             continue;

@@ -1,7 +1,6 @@
 import config from "../config.js";
 import logger from "../utils/logger.js";
 import { callLLM } from "./client.ts";
-import { addFacts, makeMemoryUserId } from "./long-term-memory.js";
 import { extractText } from "../utils/extractText.ts";
 
 const CHARS_PER_TOKEN = 2.5;
@@ -242,7 +241,7 @@ export class ChatRecorder {
     /**
      * 摘要主体：把较旧的对话提取成事实清单
      * - 先快照：摘要期间新到的消息不参与本次摘要，也不会被误删
-     * - 事实写入长期记忆后才更新概要并移除原文；模型调用失败时原文原样保留
+     * - 提取到事实后更新概要并移除原文；模型调用失败时原文原样保留
      */
     async _summarize() {
         const epoch = this._epoch;
@@ -260,12 +259,6 @@ export class ChatRecorder {
             return;
         }
 
-        const written = await addFacts(makeMemoryUserId(this._sessionId), facts);
-        // 长期记忆已开启但一条也没写进去（存储不可用/超时）：保留原文，避免只剩概要
-        if (written === 0 && config.enableLongTermMemory) {
-            logger.warn("上下文摘要入库失败，保留原文");
-            return;
-        }
         // clear() 期间完成的摘要不再回写，避免清空后概要又凭空出现
         if (epoch !== this._epoch) return;
         const merged = [];

@@ -27,7 +27,7 @@ const YEAR_DAYS = 365;
  * 把记忆的入库时间格式化成「绝对日期 + 距今」
  *
  *
- * @param {number} createdAt 记忆创建时间（毫秒时间戳，即 rememori 的 createdAt）
+ * @param {number} createdAt 记忆创建时间（毫秒时间戳）
  * @param {number} [now] 参考时间（毫秒），默认当前时间，便于测试注入
  * @returns {string} 格式如 "2026-09-12，52天前"；时间非法时返回空串
  */

@@ -1,7 +1,7 @@
 /**
  * 长期记忆时间格式化测试
  *
- * 只测纯函数 formatMemoryTime，不触碰 rememori / config，
+ * 只测纯函数 formatMemoryTime，不触碰 存储或配置，
  * 运行：npm test
  */
 import { test } from "node:test";

@@ -25,12 +25,15 @@ Core 启动时会创建缺失的配置文件，并将缺少的字段（包括 `w
 | `llmApiUrl` / `aiApiKey` / `chatModel` | 文本模型端点、密钥与模型名（OpenAI 兼容） |
 | `visionApiKey` / `visionModel` | 识图模型（缺省回落文本模型配置） |
 | `notesMaxCount` | 全局笔记条数上限（正整数，默认 50）。笔记维护时优先由模型删减，6 次维护请求用完后仍超限则删除最早添加的多余笔记 |
-| `enableLongTermMemory` / `memoryMaxRecords` | 长期记忆开关（默认开）与容量上限（默认 2000） |
-| `memoryEmbedProvider` / `memoryEmbedModel` | embedding 提供方（`ollama` 本地 / `openai` 兼容）与模型 |
+| `enableLongTermMemory` | 启动 Gomory 本地服务（默认开，重启生效）。当前仅管理服务，尚未接入记忆读写 |
 | `web` | 面板 API：`port`（2145）/ `path` / `token` / `logBufferSize` |
 | `desktopPort` | 桌面客户端 WS 端口（默认 2147，token 与 NapCat 共用） |
 | `shellGate` / `guard*` | `run_shell` 门禁模式（`guard` / `open`）与 guard 模型端点 |
 | `mcpServers` | MCP Server 列表（默认自带无需凭据的 `websearch`；当前运行时已解耦未接入，仅保留配置项） |
+
+## Gomory 本地服务
+
+开启后，Core 在后台检查 GitHub 最新发布（含预发行版），为 Windows 或 Linux x64 下载并校验 SHA-256。程序、版本记录与数据库存放在数据根下的 `data/gomory/`。离线时可复用已校验的本地版本。服务复用文本模型配置，仅监听本机动态端口，随 Core 退出。旧记忆文件不会自动导入或删除。
 
 ## 个性提示词
 

@@ -4,7 +4,6 @@ import { hold } from "./tool-approval.ts";
 import { onToolStart, onToolEnd } from "./tool-hooks.ts";
 import { checkShellCommand } from "./shell-guard.ts";
 
-import getMemoryTool from "./tools/get-memory.ts";
 import finishTurnTool from "./tools/finish-turn.ts";
 import listStickersTool from "./tools/list-stickers.ts";
 import managePlanTool from "./tools/manage-plan.ts";
@@ -19,7 +18,6 @@ import useToolTool from "./tools/use-tool.ts";
  * 工具表应尽可能保持稳定，避免频繁变化
  */
 const toolRegistry = [
-    getMemoryTool,
     listStickersTool,
     managePlanTool,
     scheduleTool,

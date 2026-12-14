@@ -39,19 +39,6 @@ export type CoreDraft = {
     chatSummaryThresholdTokens: string
     notesMaxCount: string
     enableLongTermMemory: boolean
-    memoryStorePath: string
-    memoryEmbedProvider: string
-    memoryOllamaUrl: string
-    memoryEmbedBaseUrl: string
-    memoryEmbedApiKey: string
-    memoryEmbedModel: string
-    memoryMinSimilarity: string
-    memorySearchTopK: string
-    memoryHalfLifeDays: string
-    memoryTimeout: string
-    memoryMaintainEveryWrites: string
-    memoryMaxRecords: string
-    memoryUserIdPrefix: string
     shellGate: string
     mcpServers: string
     githubToken: string
@@ -77,12 +64,6 @@ const NUMBER_RULES: Partial<Record<keyof CoreDraft, { min?: number; max?: number
     contextBudgetTokens: { int: true, min: 0 },
     chatSummaryThresholdTokens: { int: true, min: 0 },
     notesMaxCount: { int: true, min: 1, max: Number.MAX_SAFE_INTEGER },
-    memoryMinSimilarity: { min: 0, max: 1 },
-    memorySearchTopK: { int: true, min: 0 },
-    memoryHalfLifeDays: { min: 0 },
-    memoryTimeout: { int: true, min: 0 },
-    memoryMaintainEveryWrites: { int: true, min: 0 },
-    memoryMaxRecords: { int: true, min: 0 },
 }
 
 /** 配置分组：与 core config.js 的分区注释一致，覆盖全部键；接入按通道拆分 */
@@ -172,23 +153,10 @@ export const CFG_GROUPS: FieldGroup[] = [
     {
         id: 'memory',
         label: '记忆',
-        desc: '全局笔记、长期记忆（rememori）与 embedding 召回。',
+        desc: '全局笔记与 Gomory 本地服务。',
         fields: [
             { kind: 'number', key: 'notesMaxCount', label: '笔记条数上限 (notesMaxCount)', hint: '由模型先删减；维护轮次用完后仍超限则删除最早添加的多余笔记' },
-            { kind: 'switch', key: 'enableLongTermMemory', label: '长期记忆' },
-            { kind: 'text', key: 'memoryStorePath', label: '记忆文件路径 (memoryStorePath)', wide: true },
-            { kind: 'option', key: 'memoryEmbedProvider', label: 'Embedding 提供方', hint: '切换提供方后已存向量全部失效，需删 .mem 重建', options: [{ value: 'ollama', label: 'Ollama' }, { value: 'openai', label: 'OpenAI 兼容' }] },
-            { kind: 'text', key: 'memoryOllamaUrl', label: 'Ollama 地址 (memoryOllamaUrl)', showIf: { key: 'memoryEmbedProvider', equals: 'ollama' } },
-            { kind: 'text', key: 'memoryEmbedBaseUrl', label: 'Embedding 接口地址 (memoryEmbedBaseUrl)', hint: '留空用 OpenAI 官方', showIf: { key: 'memoryEmbedProvider', equals: 'openai' } },
-            { kind: 'secret', key: 'memoryEmbedApiKey', label: 'Embedding Key (memoryEmbedApiKey)', showIf: { key: 'memoryEmbedProvider', equals: 'openai' } },
-            { kind: 'text', key: 'memoryEmbedModel', label: 'Embedding 模型 (memoryEmbedModel)', hint: '如 bge-m3' },
-            { kind: 'number', key: 'memoryMinSimilarity', label: '召回相似度底线 (memoryMinSimilarity)', hint: '原始余弦相似度，换 embedding 模型后需重新实测' },
-            { kind: 'number', key: 'memorySearchTopK', label: '最大召回数量 (memorySearchTopK)' },
-            { kind: 'number', key: 'memoryHalfLifeDays', label: '时间衰减半衰期 (memoryHalfLifeDays，天)', hint: '0 表示不衰减' },
-            { kind: 'number', key: 'memoryTimeout', label: '记忆操作超时 (memoryTimeout，毫秒)', hint: '避免 Ollama 无响应卡住对话' },
-            { kind: 'number', key: 'memoryMaintainEveryWrites', label: '维护间隔 (memoryMaintainEveryWrites)', hint: '每成功写入多少条做一次维护；0 表示只在启动时' },
-            { kind: 'number', key: 'memoryMaxRecords', label: '记忆条数上限 (memoryMaxRecords)', hint: '超出按重要度与时间淘汰；0 表示不限' },
-            { kind: 'text', key: 'memoryUserIdPrefix', label: '命名空间前缀 (memoryUserIdPrefix)' },
+            { kind: 'switch', key: 'enableLongTermMemory', label: '启动 Gomory', hint: '核心启动时从 GitHub 检查更新并运行本地服务，暂未接入记忆读写。' },
         ],
     },
     {
@@ -250,19 +218,6 @@ export function loadCoreDraft(cfg: CoreConfig): CoreDraft {
         chatSummaryThresholdTokens: String(num(cfg.chatSummaryThresholdTokens, 12000)),
         notesMaxCount: String(num(cfg.notesMaxCount, 50)),
         enableLongTermMemory: bool(cfg.enableLongTermMemory, true),
-        memoryStorePath: str(cfg.memoryStorePath, 'data/rememori/memory.mem'),
-        memoryEmbedProvider: cfg.memoryEmbedProvider === 'openai' ? 'openai' : 'ollama',
-        memoryOllamaUrl: str(cfg.memoryOllamaUrl, 'http://localhost:11434'),
-        memoryEmbedBaseUrl: str(cfg.memoryEmbedBaseUrl, ''),
-        memoryEmbedApiKey: cfg.memoryEmbedApiKey == null ? '' : String(cfg.memoryEmbedApiKey),
-        memoryEmbedModel: str(cfg.memoryEmbedModel, 'bge-m3'),
-        memoryMinSimilarity: String(num(cfg.memoryMinSimilarity, 0.5)),
-        memorySearchTopK: String(num(cfg.memorySearchTopK, 10)),
-        memoryHalfLifeDays: String(num(cfg.memoryHalfLifeDays, 15)),
-        memoryTimeout: String(num(cfg.memoryTimeout, 15000)),
-        memoryMaintainEveryWrites: String(num(cfg.memoryMaintainEveryWrites, 100)),
-        memoryMaxRecords: String(num(cfg.memoryMaxRecords, 2000)),
-        memoryUserIdPrefix: str(cfg.memoryUserIdPrefix, 'SunBot'),
         shellGate: cfg.shellGate === 'open' ? 'open' : 'guard',
         mcpServers: Array.isArray(cfg.mcpServers) ? JSON.stringify(cfg.mcpServers, null, 2) : '',
         githubToken: cfg.githubToken == null ? '' : String(cfg.githubToken),

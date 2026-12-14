@@ -220,11 +220,6 @@ export interface SetupAnswers {
     visionModel: string;
     llmVisionApiUrl: string;
     enableLongTermMemory: boolean;
-    memoryEmbedProvider: "ollama" | "openai";
-    memoryOllamaUrl: string;
-    memoryEmbedBaseUrl: string;
-    memoryEmbedApiKey: string;
-    memoryEmbedModel: string;
     wsPort: number;
     napcatHttpHost: string;
     napcatToken: string;
@@ -261,18 +256,7 @@ export function buildConfigJson(a: SetupAnswers, now: Date = new Date()): string
         visionModel: a.visionModel,
     });
 
-    if (a.enableLongTermMemory) {
-        cfg.enableLongTermMemory = true;
-        cfg.memoryEmbedProvider = a.memoryEmbedProvider;
-        if (a.memoryEmbedProvider === "openai") {
-            cfg.memoryEmbedBaseUrl = a.memoryEmbedBaseUrl;
-            cfg.memoryEmbedApiKey = a.memoryEmbedApiKey;
-        }
-        else {
-            cfg.memoryOllamaUrl = a.memoryOllamaUrl;
-        }
-        cfg.memoryEmbedModel = a.memoryEmbedModel;
-    }
+    cfg.enableLongTermMemory = a.enableLongTermMemory;
 
     cfg.token = a.napcatToken;
     if (a.wsPort !== DEFAULT_WS_PORT) cfg.wsPort = a.wsPort;
@@ -736,38 +720,8 @@ async function collectAnswers(p: Prompter): Promise<SetupAnswers> {
         visionModel = await p.ask("识图模型名称", { default: chatModel });
     }
 
-    heading("长期记忆（可选，rememori）");
-    const enableLongTermMemory = await p.confirm("启用长期记忆？", false);
-    let memoryEmbedProvider: "ollama" | "openai" = "ollama";
-    let memoryOllamaUrl = "http://localhost:11434";
-    let memoryEmbedBaseUrl = "";
-    let memoryEmbedApiKey = "";
-    let memoryEmbedModel = "bge-m3";
-    if (enableLongTermMemory) {
-        const providerInput = (await p.ask(
-            "embedding 提供方（ollama=本地 / openai=API 兼容接口）",
-            { default: "ollama" },
-        )).trim().toLowerCase();
-        memoryEmbedProvider = providerInput === "openai" ? "openai" : "ollama";
-        if (memoryEmbedProvider === "openai") {
-            note("任意 OpenAI 兼容 /embeddings 接口均可，如阿里云百炼：https://dashscope.aliyuncs.com/compatible-mode/v1");
-            memoryEmbedBaseUrl = await p.ask("embedding 接口地址", {
-                default: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-                validate: isHttpUrl,
-            });
-            memoryEmbedApiKey = await p.ask("embedding 接口密钥", { required: true, secret: true });
-            memoryEmbedModel = await p.ask("embedding 模型名", { default: "text-embedding-v4" });
-        }
-        else {
-            note("需先安装 Ollama，并执行：ollama pull bge-m3（中文场景建议这个模型）");
-            memoryOllamaUrl = await p.ask("Ollama 服务地址", {
-                default: "http://localhost:11434",
-                validate: isHttpUrl,
-            });
-            memoryEmbedModel = await p.ask("embedding 模型名", { default: "bge-m3" });
-        }
-    }
-
+    heading("Gomory 本地服务（可选，暂未接入记忆读写）");
+    const enableLongTermMemory = await p.confirm("启动时从 GitHub 检查更新并运行 Gomory？", false);
     heading("QQ 接入（NapCat）");
     note("NapCat 与 Bot 同机时，反向 WS 用 127.0.0.1 即可，无需放行防火墙");
     const napcatHttpHost = await p.ask("NapCat HTTP 地址", { default: DEFAULT_NAPCAT_HTTP });
@@ -791,7 +745,7 @@ async function collectAnswers(p: Prompter): Promise<SetupAnswers> {
         owner, selfId, targetGroupId, targetUserId,
         llmApiUrl, aiApiKey, chatModel,
         llmVisionApiUrl, visionApiKey, visionModel,
-        enableLongTermMemory, memoryEmbedProvider, memoryOllamaUrl, memoryEmbedBaseUrl, memoryEmbedApiKey, memoryEmbedModel,
+        enableLongTermMemory,
         wsPort, napcatHttpHost, napcatToken,
         webPort, webToken, bffPort, webPassword, sslEnabled, serverIp,
     };

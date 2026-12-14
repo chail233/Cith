@@ -15,7 +15,7 @@ import { registerAdapter, unregisterAdapter } from "../../services/adapter-regis
 /** 项目根：源码在 core/bot/servers、构建产物在 dist/bot/servers，向上三级都落到项目根 */
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/** 微信图片落地目录（相对于 core/，与 rememori 同级） */
+/** 微信图片落地目录（相对于 core/） */
 const WECHAT_IMAGE_DIR = "data/images";
 
 function saveImageFile(buf: Buffer): Promise<string> {
