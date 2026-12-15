@@ -39,7 +39,7 @@ Core 启动时会创建缺失的配置文件，并将缺少的字段（包括 `w
 
 每批成功后保存进度，失败时保留源文件并在下次启动时续传。所有批次收到成功回执后，源文件改名为 `*.mem.migrated`，已有同名备份时追加唯一后缀。回执仅表示模型处理完成，不能保证每条事实都会生成关系。请保留备份。
 
-Gomory 提取记忆时沿用 `chatModel`。可同时设置 `gomoryApiUrl` 和 `gomoryApiKey`，重启 Core 后生效。地址支持 OpenAI 兼容的 HTTP(S) 基础地址或完整的 `/chat/completions` 地址。任一项缺失或格式无效时，两项一起回退到 `llmApiUrl` 和 `aiApiKey`。启动时只检查配置格式，服务端鉴权失败不会自动切换端点。
+Gomory 提取记忆时优先使用 `gomoryModel`，留空沿用 `chatModel`。模型名独立于地址和密钥，接口回退时仍使用指定的模型名。可同时设置 `gomoryApiUrl` 和 `gomoryApiKey`，重启 Core 后生效。地址支持 OpenAI 兼容的 HTTP(S) 基础地址或完整的 `/chat/completions` 地址。任一项缺失或格式无效时，两项一起回退到 `llmApiUrl` 和 `aiApiKey`。启动时只检查配置格式，服务端鉴权失败不会自动切换端点。
 
 ## 个性提示词
 

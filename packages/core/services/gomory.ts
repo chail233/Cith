@@ -14,6 +14,7 @@ interface ModelConfig {
     chatModel: string;
     gomoryApiUrl?: unknown;
     gomoryApiKey?: unknown;
+    gomoryModel?: unknown;
 }
 
 export function resolveGomorySettings(config: ModelConfig) {
@@ -23,7 +24,7 @@ export function resolveGomorySettings(config: ModelConfig) {
     return {
         base_url: (custom ? url : config.llmApiUrl.trim()).replace(/\/chat\/completions\/?(?=[?#]|$)/, ""),
         api_key: custom ? key : config.aiApiKey,
-        model: config.chatModel,
+        model: (typeof config.gomoryModel === "string" && config.gomoryModel.trim()) || config.chatModel,
     };
 }
 

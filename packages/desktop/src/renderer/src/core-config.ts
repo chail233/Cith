@@ -42,6 +42,7 @@ export type CoreDraft = {
     enableLongTermMemory: boolean
     gomoryApiUrl: string
     gomoryApiKey: string
+    gomoryModel: string
     shellGate: string
     mcpServers: string
     githubToken: string
@@ -161,6 +162,7 @@ export const CFG_GROUPS: FieldGroup[] = [
             { kind: 'switch', key: 'enableLongTermMemory', label: '长期记忆（Gomory）', hint: '核心启动时从 GitHub 检查更新。每次中期概要变化时，Gomory 将上一版概要发给模型提取记忆，供后续对话查询。', wide: true },
             { kind: 'text', key: 'gomoryApiUrl', label: '模型 API 地址（可选）', placeholder: 'https://api.example.com/v1', showIf: { key: 'enableLongTermMemory', equals: 'true' } },
             { kind: 'secret', key: 'gomoryApiKey', label: 'API Key（可选）', placeholder: '与模型地址配套的密钥', showIf: { key: 'enableLongTermMemory', equals: 'true' } },
+            { kind: 'text', key: 'gomoryModel', wide: true, label: '记忆模型（可选）', placeholder: '留空沿用对话模型', showIf: { key: 'enableLongTermMemory', equals: 'true' } },
             { kind: 'number', key: 'notesMaxCount', label: '全局笔记条数上限', hint: '超过上限时先由模型整理，仍超限则移除最早添加的笔记。', wide: true },
         ],
     },
@@ -224,6 +226,7 @@ export function loadCoreDraft(cfg: CoreConfig): CoreDraft {
         notesMaxCount: String(num(cfg.notesMaxCount, 50)),
         enableLongTermMemory: bool(cfg.enableLongTermMemory, true),
         gomoryApiUrl: typeof cfg.gomoryApiUrl === 'string' ? cfg.gomoryApiUrl : '',
+        gomoryModel: str(cfg.gomoryModel, ''),
         gomoryApiKey: typeof cfg.gomoryApiKey === 'string' ? cfg.gomoryApiKey : '',
         shellGate: cfg.shellGate === 'open' ? 'open' : 'guard',
         mcpServers: Array.isArray(cfg.mcpServers) ? JSON.stringify(cfg.mcpServers, null, 2) : '',
@@ -235,12 +238,12 @@ export function gomoryPreview(draft: CoreDraft) {
     const mode = gomoryEndpointMode(draft.gomoryApiUrl, draft.gomoryApiKey)
     const hints = {
         chat: '将沿用对话的地址和密钥。如需独立接口，请同时填写两项。',
-        custom: '将使用上方的独立地址和密钥。请确认该接口支持对话模型。',
+        custom: '将使用上方的独立地址和密钥。请确认该接口支持下方显示的模型。',
         incomplete: '地址和密钥需同时填写。当前配置将沿用对话的地址和密钥。',
         invalidUrl: '请填写有效的 HTTP 或 HTTPS 地址。当前配置将沿用对话的地址和密钥。',
         invalidKey: '请填写有效密钥。当前配置将沿用对话的地址和密钥。',
     }
-    return { mode, hint: hints[mode], warning: mode !== 'chat' && mode !== 'custom' }
+    return { mode, model: draft.gomoryModel.trim() || draft.chatModel.trim(), hint: hints[mode], warning: mode !== 'chat' && mode !== 'custom' }
 }
 
 /**

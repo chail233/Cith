@@ -372,11 +372,11 @@ function ConfigTab({ draft, onEdit, onSave, configError, savedHint }: {
                             {preview && (
                                 <div className="field-wide gomory-preview">
                                     <div className="switch-text" role="status">
-                                        <span className="field-label">沿用对话模型 · {draft.chatModel.trim() || '核心默认模型'}</span>
+                                        <span className="field-label">记忆模型 · {preview.model || '核心默认模型'}</span>
                                         <span className={`field-hint${preview.warning ? ' failure' : ''}`}>{preview.hint}</span>
                                     </div>
-                                    {preview.mode !== 'chat' && (
-                                        <button className="reset-btn" onClick={() => onEdit({ gomoryApiUrl: '', gomoryApiKey: '' })}>
+                                    {(preview.mode !== 'chat' || draft.gomoryModel.trim()) && (
+                                        <button className="reset-btn" onClick={() => onEdit({ gomoryApiUrl: '', gomoryApiKey: '', gomoryModel: '' })}>
                                             清空并沿用对话配置
                                         </button>
                                     )}
