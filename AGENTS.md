@@ -1,128 +1,157 @@
-# AGENTS.md
+# Cith / SunbatwoBot 开发指南
 
-本文件为 AI 编码代理（及新加入的开发者）提供本仓库的工作指南。
+本指南适用于整个仓库。改桌面端时同时阅读 [packages/desktop/AGENTS.md](packages/desktop/AGENTS.md)。下文以仓库根目录为命令工作目录，Core 模块路径相对 `packages/core/`。
 
-**Cith / SunbatwoBot** 是一个跑在自建设备上的个人 Agent，住在 QQ（OneBot v11 / NapCat）与微信里，另配一个 Web 管理面板与一个 Electron 桌面客户端。核心是一个多轮工具调用的 LLM Agent 循环，配分层记忆与 SKILL.md 技能系统。
+Cith 是自托管的个人 Agent。Core 负责接入 QQ（OneBot v11 反向 WebSocket）、微信和桌面客户端，运行多轮工具调用、记忆与定时任务。Web 面板通过独立的管理 API 连接 Core。桌面端既能连接远端 Core，也能启动随安装包分发的本地 Core。
 
-- Node.js **>= 24**：依赖原生 type stripping 直接运行 `.ts`；全仓 ESM（`"type": "module"`）
-- JS/TS 混合结构：`packages/core/` 中 TS 略多于 JS，逐步向 TS 迁移
-- LLM 走 OpenAI 兼容协议，接入任意端点
+## 从任务找到入口
 
-## 常用命令
+| 要改什么 | 先看哪里 | 重点验证 |
+|---|---|---|
+| 消息接收、附件、回复 | `bot/servers/`、`bot/adapters/`、`types/segment.ts` | 消息段转换、投递回执、不同通道的能力差异 |
+| 白名单、命令、主动聊天 | `pipeline/context.ts`、`pipeline/index.js`、`pipeline/handlers/` | 管理员身份、目标会话、处理器顺序 |
+| 模型请求、工具循环、中断 | `agent/Agent.ts`、`agent/client.ts`、`agent/tools.js` | 调用配对、缓存前缀、审批与中断 |
+| 会话、记忆、笔记 | `agent/AgentManager.ts`、`agent/session-store.ts`、`agent/recorder.js`、`agent/notes.ts` | 会话隔离、保存失败、重启恢复 |
+| 配置、提示词、管理接口 | `config.js`、`services/prompt-store.ts`、`api/actions/` | 默认值、用户数据保留、接口可读写范围 |
+| Web 面板 | `packages/web/server/index.mjs`、`packages/web/src/` | BFF 转发、事件流、Web 构建 |
+| 桌面客户端、安装与更新 | `packages/desktop/src/`、`scripts/stage-desktop-core.js` | 本地与远端模式、打包资源、桌面版本号 |
+| 共享 UI | `packages/ui/` | Web 和桌面两个消费端的构建 |
 
-| 命令 | 说明 |
-|------|------|
-| `npm start` | 直接运行 `packages/core/index.js`（Node 24 现场转译 TS，开发推荐，改完即生效） |
-| `npm run build` | tsc 按 `tsconfig.build.json` 只转译不检查（`noCheck`）→ `dist/`，再由 `scripts/copy-assets.js` 拷贝非代码资源 |
-| `npm run start:dist` | 运行构建产物 `dist/index.js`（部署用；需先 build） |
-| `npm run build:web` | 编译 Web 面板（`packages/web/` 内 tsc -b + Vite → `packages/web/dist/`） |
-| `npm run build:desktop` | 编译桌面客户端（`packages/desktop/` 内 tsc -b + electron-vite → `out/`；开发进 `packages/desktop/` 跑 `npm run dev`） |
-| `npm run bundle:desktop` | 打带内置 core 的桌面安装包：`npm run build` → `scripts/stage-desktop-core.js` 装配 `core-bundle/`（排除密钥与运行数据，按生产依赖闭包复制 node_modules）→ electron-builder |
-| `npm test` | `node --experimental-test-module-mocks --test "tests/**/*.test.mjs"` |
-| `npm run setup` | 交互式初始化（写 `packages/core/config.json` 与 `packages/web/.env`；`--check` 只读检查 / `--no-start` / `--force`） |
-| `npm run add-stickers` | 用视觉模型批量给表情包图片生成描述/标签，写入 sticker manifest |
-| `bash update.sh` | 拉取更新 + 按需装依赖 + 编译（`--web` / `--stash` / `--force`；不会重启服务） |
+## 环境与命令
 
-- **没有 linter**，没有根级 `typecheck` 脚本。`tsconfig.json` 是 IDE 类型检查基准（strict + noEmit）；如需 CLI 检查手动跑 `node node_modules/typescript/lib/tsc.js -p tsconfig.json`。
-- **测试现状（写作时）**：测试覆盖 `adapter-registry`（通道路由）、`agent-abort`（中断语义）、`image-compress`、`gomory`、`memory-time`、`notes-store`、`reply-tool`（发言工具 + 主循环）、`voice-segment`。测试只覆盖不依赖外部服务的纯逻辑与可 mock 的循环行为，不写“某个阈值取多少最优”这类随参数漂移的断言；失败时先弄清是“测试先行”还是“真实回归”，不要盲目改代码凑绿。
-- 需要连接 NapCat（反向 WS，默认 `ws://127.0.0.1:8080/onebot/v11/ws`）才能真正收发消息；无 NapCat 时可只验证启动自检与面板 API。
+使用 **Node.js 24 或更高版本** 和 npm workspaces。根目录维护统一的 `package-lock.json`。依赖加到实际使用它的 workspace，例如 `npm install <包名> -w packages/core`。Core 运行依赖必须在其清单中声明，桌面打包会按生产依赖关系装配。Electron 依赖固定到精确版本。
 
-## 桌面版本管理
+| 命令 | 用途 |
+|---|---|
+| `npm ci` | 按根 lockfile 安装所有 workspace 依赖 |
+| `npm run setup -- --check` | 只读检查环境、配置、端口及 Web 对接 |
+| `npm run setup -- --no-start` | 交互配置 Core 和 Web，完成后不启动。去掉 `--no-start` 可继续启动，`--force` 会备份并重新生成已有配置 |
+| `npm start` | 运行源码入口 `packages/core/index.js`，Node 直接擦除 TS 类型 |
+| `npm run build` / `npm run start:dist` | 编译并复制资源到根 `dist/`，再运行 `dist/index.js` |
+| `npm run build:watch` | 监听 Core 代码转译，资源变更需另跑完整构建 |
+| `npm run server -w packages/web` / `npm run dev -w packages/web` | 分两个终端启动 Express BFF 和 Vite 前端 |
+| `npm run dev -w packages/desktop` | 启动 Electron 开发环境。使用内置 Core 前先构建根 `dist/` |
+| `npm run build:web` / `npm run build:desktop` | 分别执行子包的类型检查与构建，输出到 `packages/web/dist/` 和 `packages/desktop/out/` |
+| `npm run build:all` | 构建 Core 和 Web，桌面端需单独构建 |
+| `npm run bundle:desktop` | 构建 Core、装配内置资源并运行 electron-builder |
+| `npm run add-stickers` | 调用视觉模型批量生成表情包描述和标签，写入清单 |
+| `bash update.sh` | 快进拉取、按需安装和构建。支持 `--web`、`--no-web`、`--stash`、`--force` 等，不负责重启服务 |
 
-- **AI 编码代理负责迭代桌面版本号**。一批改动如果改变了桌面客户端或内置 Core 的用户可见行为、修复了问题，或改变了安装包的安装和启动行为，就在同一批改动中更新 `packages/desktop/package.json` 的 `version` 和根 `package-lock.json` 的桌面 workspace 版本。修复默认递增补丁版本，新功能和破坏性改动按语义化版本及发布计划选择次版本或主版本。
-- 可在仓库根运行 `npm version patch --workspace packages/desktop --no-git-tag-version`，按需将 `patch` 换成 `minor` 或 `major`，再检查清单和 lockfile 的差异。
-- Windows 工作流由桌面端、内置 Core、共享 UI 和打包依赖或配置的改动触发。工作流以桌面 workspace 的版本为基准，将运行编号加到补丁号上，构建成功后自动发布 `desktop-v<版本>`。普通文档和测试的改动只提交对应文件，内置 Core 的提示词和 `SKILL.md` 属于运行时资源。
+**构建会覆盖配置。** `tsconfig.build.json` 使用 `noCheck`，随后 `scripts/copy-assets.js` 复制技能、工作区、表情包及 `prompts/system.md`。如果存在 `packages/core/config.json`，它会覆盖 `dist/config.json`。不要把本机 `dist/` 当成可直接公开分发的产物。
 
-## 配置系统
+## 测试与验证
 
-两层配置，`git pull` 永远不会覆盖用户配置：
+- `npm test` 运行 `tests/**/*.test.mjs` 下的单元、集成和 Core 系统测试。单文件示例为 `node --experimental-test-module-mocks --test tests/reply-tool.test.mjs`。新增测试沿用 Node 内置的 `node:test` 和 `node:assert/strict`。
+- `node --test tests/core-system.test.mjs` 单独运行系统测试。它启动真实 Core 子进程，用桌面 WebSocket 发送消息，检查本地模拟 LLM 收到的用户输入和 `manage_plan` 回执，再验证客户端回复、面板鉴权与 `shutdown`、重启后 `#plan` 恢复及跨会话隔离。
+- 系统测试需要本机随机端口通信。它用临时 `CITH_CONFIG` 和 `CITH_DATA`，关闭 QQ、微信、长期记忆和默认搜索 MCP。新增场景沿用隔离方式，清理子进程、服务及临时文件。QQ 联调需接入支持 OneBot v11 反向 WebSocket 的协议实现，微信联调需登录。系统测试不覆盖 Electron 窗口或浏览器交互。
+- 根目录没有独立的 lint 或 typecheck 脚本。运行 `node node_modules/typescript/lib/tsc.js -p tsconfig.json` 检查 Core 类型。Web 和桌面各自用 `tsc -b`，改共享 UI 时验证两端。
+- 测试断言可观察行为，例如工具结果是否配对、会话是否串线。避免断言某个可调阈值最优。失败时先核对预期和实际行为，再判断是实现回归还是测试需要更新。
 
-- `packages/core/config.js` —— 默认值层，随仓库分发，可提交
-- `packages/core/config.json` —— 用户配置层，**gitignored**（路径可用环境变量 `CITH_CONFIG` 指向仓库外）
+## 配置、数据与运行边界
 
-合并规则：标量与数组整体覆盖；普通对象只覆盖写了的字段；`mcpServers` 是唯一**按 `name` 增量合并**的数组（同 `name` 整项代替；`{"name": ..., "disabled": true}` 剔除默认项）；`members` 写成 `{"QQ号": "昵称"}` 对象，加载时转 Map；`$` / `_` 开头的键是注释，加载时忽略；`command: "$NODE"` 重写为当前 node 可执行文件。解析失败直接中止启动，不静默降级。旧版大写键（`TOOLCHAIN_MAX_LENGTH` 等）自动迁移为新 camelCase 键。
+### 先确认运行的是哪一份 Core
 
-运行期细节：`config` 被 Proxy 包裹，顶层键赋值自动读改写回 `config.json`（`members`/`mcpServers` 不落盘；密钥类键只警告需重启）。跑 `dist/` 时配置在 `dist/config.json`，`npm run build` 会用 `packages/core/config.json` 覆盖它。
+| 运行方式 | 默认配置文件 | 数据根 |
+|---|---|---|
+| 源码 | `packages/core/config.json` | `packages/core/` |
+| 本地构建产物 | `dist/config.json` | `dist/` |
+| 桌面内置 Core | `userData/core/config.json` | `userData/core/` |
+| Docker Compose | 容器内 `/app/profile/config.json` | 宿主机 `./profile/` 挂载到 `/app/profile/` |
 
-**数据根与数据目录**：数据（data/）、提示词（prompts/）、技能（skills/）、表情包（stickers/）与 run_shell 的 cwd 全部锚在 `utils/file-security.js` 的 baseDir 上（默认= 包目录自身）；设 `CITH_DATA` 环境变量可把整个数据根搬到包外——桌面客户端内置 core 即用它把可变数据落进 userData（config.json 仍走 `CITH_CONFIG`，两者独立）。`enableOnebot` / `enableWechat` 开关控制 QQ / 微信接入服务是否启动（默认开；微信无凭证会无限重试登录，内置 core 的本地模式按需关）。
+`CITH_CONFIG` 指向文件，`CITH_DATA` 指向目录，两者独立。数据根下有 `data/`、`prompts/`、`skills/`、`stickers/` 和 `workspace/`。微信登录目录另由 `wechatStorageDir` 和 `WechatBotServer.ts` 的 `resolveWechatStorageDir()` 解析。切换数据根时检查提示词和技能是否已就位。
 
-**提示词不进配置**：内部 `prompts/system.md` 按原路径逐轮重读，不提供管理接口。Web 面板和桌面本地核心只编辑 `prompts/personality.md`，首次保存时创建，保留上一版 `.bak`，不入库、不打包。对话和笔记维护共用 `readPromptMessages()`，非空个性提示词作为独立的 system 消息紧随内部提示词注入。
+- 默认值在 `config.js`。配置缺失时启动会创建文件，已有文件由 `ensureUserConfig()` 补齐缺失字段。解析失败会中止启动，不能用默认值覆盖损坏的文件。
+- 用户配置的普通对象合并一层，标量和普通数组整体覆盖。顶层以 `$` 或 `_` 开头的键作注释处理。`owner` 归一化为字符串数组，`members` 从 ID 到昵称的对象转成 Map。
+- `mcpServers` 按 `name` 合并，同名整项替换，重复用户项取第一项。空数组仍保留默认来源。禁用默认搜索写 `"mcpServers": [{"name":"websearch","disabled":true}]`。命令 `$NODE` 解析为当前 Node 可执行文件。
+- 运行时给 `config` 的顶层键赋值会经 Proxy 读改写配置。修改嵌套对象或数组时需重新赋值顶层键。`members` 和 `mcpServers` 不自动持久化。需要重启的设置见 `RESTART_KEYS`。
+- 不提交密钥、用户配置、Web 的 `.env`、微信凭证、个性提示词及备份、会话、媒体、记忆库和构建产物。检查实际暂存内容，部分运行数据可能未被 `.gitignore` 覆盖。
 
-## 架构
+### 服务启动与连接
 
-### 事件管道
+`index.js` 补全配置并自检，按开关异步准备长期记忆，加载会话快照、初始化扩展，再启动接入服务、面板 API 和调度器。`shutdown`、SIGINT、SIGTERM 共用清理流程，停止调度、等待会话写入、关闭记忆服务和扩展。
 
-**设计模式：Server 接收并格式化信息，Adapter 处理对外的动作。**
+| 服务 | 默认连接方式 | 鉴权与开关 |
+|---|---|---|
+| QQ | OneBot v11 实现端反向连接 `ws://127.0.0.1:8080/onebot/v11/ws` | `enableOnebot`、`wsPort`、`token` |
+| 微信 | SDK 登录后长轮询 | `enableWechat`、`wechatStorageDir` |
+| 桌面消息 | `ws://127.0.0.1:2147` | `desktopPort`，与 OneBot 共用 `token` |
+| 面板 API | `ws://127.0.0.1:2145/api/v1/ws`，仅监听回环地址 | 首帧 `auth`，使用独立的 `web.token` |
+| Web BFF | 默认端口 2146，事件流 `/api/events` | `BOT_API_URL`、`BOT_API_TOKEN`，可选 `WEB_PASSWORD` 和 `WEB_SSL_ENABLED` |
 
-```
-NapCat(反向WS) / 微信(长轮询) / 桌面客户端(自开WS, DesktopServer)
-  → bot/servers/*（BaseServer 子类）                    连接生命周期；toSegments 收到消息时归一化为统一段（图片就地落地写 media.localPath，语音转码落 mp3 + 附 QQ 原生转写），toEventMeta 出会话/发送者元信息，dispatch 统一装配 CtxEvent
-  → pipeline/context.ts buildContext                   构建 ctx + 目标过滤
-  → pipeline/index.js                                  处理器
-  ← bot/adapters/*（BaseAdapter 子类）                 对外动作：仅 sendMsg() 发送
-```
+OneBot 和桌面服务在接入令牌为占位值时跳过握手鉴权。部署前配置有效令牌，检查监听范围和白名单。QQ、微信和长期记忆默认开启，单独调试桌面时可在隔离配置中关闭。
 
-- `ctx` 字段：`{ adapter, messageId, message(统一消息段数组), space{from,id,channel,conversationId?}, senderName, userId, isAdmin, isTarget, handled }`。@、图片、链接等一律从 `ctx.message` 消息段取。`conversationId` 只在通道内部再分会话时出现（当前仅桌面端）：会话 id 为 `from:id`，带它时变为 `from:id#conversationId`；`space.id` 始终是用户/群本体，白名单与管理员判定都按它。
-- 目标过滤：`targetGroupId` / `targetUserId` 均为**数组白名单**，空数组视为全放行；未授权会话中管理员发 `#bind` 可放行（bootstrap）。
-- 处理器（**首个返回 true 即停止**）：`user-commands`（`#` 命令真表）→ `ai-chat` → `proactive-chat`。加新行为 = 插入处理器，不改管道循环。
-- 图片是**懒识别**：消息里的图片段只带 `media.localPath` 进上下文，不自动调视觉模型；模型需要看图时用 `recognize_image` 工具按需识别（工具内做魔数校验，仅 jpg/png/webp）。送模型前会先过 `utils/image-compress.ts`：最长边超 1568px 或体积超 1.5MB 才等比缩小/重编码（png 保透明、jpg quality 85），小图与 webp（jimp 不解码）原样发送，解码失败也回退原图。
-- 语音是**收到即处理**：`record` 段并行调 NapCat 的两个 action 后归一化为 `voice` 段——`get_record`（`out_format` 必填，默认 `mp3`）取音频、优先用返回的 `base64` 写进 `packages/core/data/voices/`（NapCat 跑在容器/另一台机时它的本机路径读不到），`fetch_ptt_text` 取 QQ 客户端自带的转写文本放在 `data.text`。两者任一失败只降级，段本身照进上下文；转写会拖慢 `toSegments` 1~3 秒。
+## Core 开发约定
 
-### Agent 循环（`agent/Agent.ts`）
+- 使用 ESM。相对导入写实际扩展名，包括 JS 导入 TS 时的 `.ts`。构建会改写相对扩展名。TS 只用可擦除语法，避免 enum 和构造参数属性。类型用 `import type`，JS 用 JSDoc 的 `import("./xxx.ts").Type`。
+- 注释、日志、系统提示词用中文。Core 业务日志用 `utils/logger.js`，不写 `console`。技能脚本按约定把执行结果输出到 stdout。
+- 跨模块上下文、会话空间和工具事件定义在 `types/index.ts`，消息段在 `types/segment.ts`。Agent 公用消息和工具类型在 `agent/types.ts`。模型协议、计划、审批、扩展等专用类型跟随实现模块，不重复定义。
+- 新工具的参数类型跟随工具文件。模型生成的参数按不可信输入处理，字段先用 `unknown`，执行前校验和归一化。工具定义随每次请求发送，说明保持精简。
 
-`Agent` 每会话一实例，由 `AgentManager` 池管理（空闲 24 小时回收、上限 50），不广播事件。**会话快照**：会话当前状态（短期消息、中期概要、计划板、苏醒触发器）由 `agent/session-store.ts` 持久化为每会话一份 JSON（`data/sessions/`，串行队列 + tmp/rename 原子写；`enableSessionSnapshot` 开关）——每轮 `run()` 结束与会话回收（压缩后）时落盘，重启后该会话首次被使用时按需恢复；回收后的快照保留在磁盘等待再加载，只有 `#clear` 清空短期记忆时才删除对应快照文件（是当前状态的快照，不是全量历史日志）。**发言即工具**：发言经 `send_message` 工具直发（见下），不设独立的分发桥接层；工具踩点与门禁询问段由 Agent 经 `ctx.adapter` 直发。`agent.run()` 返回即全部投递完成。同一会话同时只允许一个模型请求。
+### 消息从哪里来，回复到哪里去
 
-每轮流程：`Agent.buildMessages` 组装上下文（系统提示 + 技能列表 + 扩展来源目录 + 全局笔记 + 记忆概要 + 历史 + 尾部易变项：活跃计划/唤醒说明）→ 带全量工具定义调 LLM → 普通工具并行执行，再处理发言 → 调用以 `assistant.tool_calls` 骨架原样回传、结果用标准 `role:"tool"` 消息配对回填（每次调用一对消息，协议要求每个 tool_call_id 都有回复，缺一条下轮请求会被端点拒绝；门禁挂起时整轮不回填）→ 本批包含 `finish_turn` 时结束循环，否则继续请求。`finish_turn` 参数为 `{}`，可以和最终发言同批调用，也可单独静默结束。工具批次不设轮数上限：每跑满 `toolChainConvergeRounds`（30）轮工具批次即到一次收敛点——**工具表保持不变**，只靠请求参数 `tool_choice` 硬约束模型必须调 `send_message` 汇报（前缀缓存依赖 tools + messages 前缀，换工具表会打掉它），另在尾部追加一句汇报说明；端点不认指定函数的 `tool_choice` 时退回普通请求 + 尾部说明。收敛轮结束后恢复普通请求并重新计算间隔。模型可以传 `segments: []` 跳过播报，循环继续直到模型调用 `finish_turn`。**发言是工具调用，不是文本格式**：每轮工具表首位是由适配器能力集生成的 `send_message`（`bot/adapters/reply-tool.ts`），词表由适配器声明（OneBot 为 text / image / file / voice / mention / reply，微信没有 voice / mention / reply；表情包不设独立段：`list_stickers` 工具返回画面描述+文件路径，模型挑好直接走 image 段），与接收方向统一段同构。发言调用成功即交付消息，传空数组表示本次调用不发送。普通轮模型未调用工具且正文为空时静默收尾，正文有内容则回填 system 纠偏痕迹后重试一次，仍以纯文本作答就桥接成 text 段由 Agent 直发（正常路径依然没有纯文本通道，旧 `replyParser.ts` 已删除）。发言工具把过滤后的段交给 `ctx.adapter.sendReply` 执行并回传**真实回执**——消息的执行定义由各适配器提供：OneBot 的 reply/mention 攒到下一个内容段合并为一条、聊天通道的 1.2~4s 拟人节奏、桌面的单帧直发，都是各自 `sendReply` 的自有语义；`sendMsg` 只是单条消息原语（踩点/审批/纯文本桥接走它）；发送失败/部分失败写进工具回执，模型可见并自行纠正。
+1. `BaseServer` 子类维护连接，`toSegments()` 归一化消息，`toEventMeta()` 提取身份和会话，`dispatch()` 组装 `CtxEvent`。图片、语音、附件等从消息段读取，本地媒体路径见 `media.localPath`。
+2. `buildContext()` 用发送者 `userId` 判断 `owner`，用 `space.id` 匹配 `targetUserId` 或 `targetGroupId`。空数组代表全放行。未授权会话只允许管理员通过 `#bind` 引导绑定。
+3. `pipeline/index.js` 依次执行 `user-commands`、`ai-chat`、`proactive-chat`，首个返回 `true` 的处理器结束分发。私聊和群内 @ 机器人进入直接对话。新增命令写入 `handlers/user-commands.js` 的 `cmds`，权限看 `needsAdmin`。新增独立行为按优先级插入处理器列表。
+4. 具体 Adapter 用 `replyCapabilities()` 声明段类型，`sendReply()` 实现通道合并、节奏和投递回执，`sendMsg()` 发送单条消息。连接对象留在具体子类。新增通道要在连接和断开时注册、注销 Adapter，供 `services/adapter-registry.js` 路由主动消息。
 
-技能目录在**每次 `Agent.run()` 开头重扫**，没有 `#reloadskls` 命令。计划状态在 `agent/plan.ts` 的 `PlanBoard`（Agent 只持有引用，`#plan` 命令与 `Agent.buildMessages` 共用同一份存储与渲染逻辑）。
+图片按需通过 `recognize_image` 识别，校验格式、压缩逻辑见 `utils/image-type.js` 和 `utils/image-compress.ts`。收到 OneBot 语音时，Core 并行尝试获取音频和转写文本。转写依赖实现端的扩展能力，不支持时仍保留语音段。桌面媒体传输同时涉及 `utils/desktop-frame.ts` 和客户端 `src/main/backend.ts`，改协议时验证文本帧、二进制附件及图片编码。
 
-### 工具（`agent/tools.js` + `agent/tools/`）
+### Agent 循环与模型协议
 
-一个工具一个模块，导出 `definition`（给模型）与 `execute`（实现），在 `agent/tools.js` 的 `toolRegistry` 登记；`callTool()` 是唯一入口。**扩展工具不进常驻工具表**：`agent/extensions/registry.ts` 纳管扩展来源（`ExtensionProvider`：init / shutdown / overview / search / get / invoke），常驻工具 `search_tools`（发现，返回含参数格式的工具卡）与 `use_tool`（调用）对接注册表；MCP 是第一个来源，经 `agent/extensions/mcp-provider.ts` 包装 `agent/extensions/mcp-manager.ts`（stdio / old_sse / sse）接入，`index.js` 启停统一走 `extensionRegistry.init()/shutdown()`；各来源目录（服务器名 + 描述 + 工具数）由 Agent 在每轮 `run()` 开头从注册表现取并固定注入上下文，模型不用猜有哪些来源——Agent 依然只认注册表，不知道 MCP 存在。旧激活列表工具 `tools/manage-mcp.ts` 已删除，`McpClientManager` 的激活/去激活方法也已移除。`send_message` 负责所有对外输出，长任务的过程汇报也是它（与其它工具同轮调用时当场发出），没有独立的进度播报工具。
+- `AgentManager.ts` 按 `from:id` 或 `from:id#conversationId` 管理实例。桌面端每条对话有独立的 `conversationId`，不改变用户身份。同一会话运行中再次调用 `run()` 会跳过本次请求。`#stop` 和桌面 `abort` 帧可中断当前任务。
+- 每次 `run()` 重扫技能并读取扩展来源目录。组装请求时保持稳定内容在前，顺序为内部提示词、个性提示词、技能列表、扩展目录、全局笔记、中期概要、历史消息、活跃计划和唤醒信息。临时指令加在尾部，避免破坏前缀缓存。
+- `services/prompt-store.ts` 的 `readPromptMessages()` 供主对话和笔记维护共用，每次组装时重读。内部 `prompts/system.md` 随包分发，不暴露管理接口。Web 和桌面本地模式只编辑 `prompts/personality.md`，首次保存创建，更新时保留上一版 `.bak`。
+- `bot/adapters/reply-tool.ts` 根据当前通道生成首个工具 `send_message`。每批先并行执行普通工具，再处理发言。每个已记录的 `assistant.tool_calls` 调用必须有对应 `role: "tool"` 和匹配的 `tool_call_id`。发送失败或部分失败也要将真实结果回传。
+- `send_message` 可多次调用，空 `segments` 表示不发送。`finish_turn({})` 在本批回执记录后结束，可与最终发言同批。普通轮既无调用也无正文时静默结束，只有正文时纠偏一次，再次只返回正文才转成文本发送。
+- `toolChainConvergeRounds` 控制汇报间隔，不限制总轮数。汇报轮保持工具表稳定，用 `tool_choice` 指定发言工具，失败时保留尾部说明重试。
+- `toolTimeout` 以毫秒计。普通工具设为 0 时不限时。`run_shell` 分两层处理超时，命令自身按配置终止进程，外层等待预算额外加 10 秒。当前设为 0 时，命令自身不设定时器，外层仍会在 10 秒后停止等待。
 
-### 审批门禁（不可绕过）
+### 工具、扩展与技能
 
-- `utils/file-security.js` 的 `resolveSrcPath` 把相对路径解析钉死在 `packages/core/`（跑 dist 时为 `dist/`）内，`..` 穿越**硬拒绝**，供内部服务与 `run_shell` 的 cwd 解析使用。
-- `run_shell` 门禁集中在 `callTool()`：已确认调用直通；**非管理员任何模式都审查**，管理员仅 `shellGate: "guard"`（默认）审查、`"open"` 直通——审查经小模型三分类（`agent/shell-guard.ts`，无状态、无会话上下文，guard 端点/密钥缺省回落 `llmApiUrl`/`aiApiKey`），`allow` 放行，`deny` / `unsure` / 未配置 `guardModel` / 调用失败一律挂起（10 分钟超时），等管理员 `#do-yes <id>` / `#do-no` / `#do-pending`，确认执行链在 `agent/approval-runner.ts`。挂起时 `callTool()` 返回 `ToolHold` 而非文本：Agent 主循环当场中断、挂起信息不写进对话记忆也不回给模型，Agent 直接构造只对适配器可见的 `tool_approval` 消息段（文本渲染在 `utils/approval-notice.ts`）经 `ctx.adapter` 发消息请求确认。`#do-yes` / `#do-no` 均可带多个编号；确认执行的结果用 `recordToolCall` 写回，拒绝用 `recordToolDenial` 写回（模型知道该操作未运行、不要重试）。
-- 文件操作类工具（read_file / list_files / create_file / edit_file / delete_file / run_JS）已按 Issue #42 退役，文件与脚本操作统一走 `run_shell`。
+| 任务 | 实现方式 |
+|---|---|
+| 新增常驻工具 | 在 `agent/tools/` 导出 `definition` 和 `execute`，在 `agent/tools.js` 的 `toolRegistry` 注册。普通工具统一经 `callTool()` 执行 |
+| 跟踪执行状态 | `agent/tool-hooks.ts` 用 `executionId` 配对 `tool.start` 和 `tool.end`，经可选的 `sendToolEvent()` 投递。状态投递失败不能改变工具结果。`toolOutput` 控制额外的聊天播报 |
+| 扩展工具来源 | 实现 `agent/extensions/registry.ts` 的 `ExtensionProvider` 并注册，参考 `mcp-provider.ts`。模型通过 `search_tools` 发现、`use_tool` 调用。具体扩展工具不进常驻工具表 |
+| 新增技能 | 创建 `skills/<名称>/SKILL.md`，frontmatter 写 `name` 和 `description`。上下文只注入元数据和路径。脚本放在 `scripts/`，通过 `run_shell` 调用，可用 `process.argv[2]` 接收 JSON。社区技能安装参考 `skills/skill-manager/` |
 
-### 记忆系统（`agent/recorder.js` + `agent/long-term-memory.ts` + `services/memory-store.ts`）
+### 审批门禁不可绕过
 
-按"预估 token 体积"守护而非消息条数（`CHARS_PER_TOKEN = 2.5`）：
+文件和脚本操作统一走 `run_shell`。默认工作目录是数据根下的 `workspace/`。`utils/file-security.js` 的 `resolveSrcPath()` 校验解析后的路径是否位于数据根内。工作目录校验本身不能限制命令的全部文件访问。
 
-- **短期**：会话消息，超过 `chatSummaryThresholdTokens`（12000）→ 一轮 run 结束后**后台静默摘要**（不阻塞下一轮）；事实抽取按 `KEEP_TAIL_RATIO = 0.3` 保留最新尾部。摘要提示词（`recorder.js` 的 `SUMMARY_PROMPT`）交代输入是带序号的结构化 JSON 消息（user 的 name/id/time/message 段、assistant 的 action、assistant.tool_calls 与 tool 的调用及结果、system 的注入说明），要求事实以第一人称「我」自述（概要下一轮会被模型自己读回）、对方用 name/id 指名、相对时间换算成具体日期；消息按 500 字符截断送入，提示词已声明残缺处不要臆测。
-- **中期**：滚动保留最近 `MAX_SUMMARY_FACTS = 60` 条事实（`#sm` 查看）。
-- **长期**：启用时由 `services/memory-store.ts` 管理 Gomory 的本机 HTTP 地址与生命周期，`services/gomory-release.ts` 检查 GitHub 发布并校验程序。中期概要变化前，记录器将非空旧概要原样传给 `addMemory`，写入失败时保留旧概要和消息。`get_memory` 通过 `searchMemory` 批量查询有向关系，向模型返回命中关系和更新时间。
-- **工作预算**：`compactIfNeeded(contextBudgetTokens = 24000)` 在每次请求前把最旧的工具调用参数与结果折叠成 `[已折叠]…` 摘要（纯内存、幂等；协议骨架 `assistant.tool_calls` 与对应 `tool` 消息原样保留、只压缩大文本字段——整条删除会破坏调用配对，模型可重新调用工具找回内容）。
+- 门禁集中在 `callTool()`。除已确认调用外，仅管理员在 `shellGate: "open"` 下直通。非管理员在所有模式下都要审查，管理员默认也要审查。
+- `agent/shell-guard.ts` 只在返回 `allow` 时放行。`deny`、`unsure`、未配置 `guardModel` 或审查失败都需管理员确认。挂起项由 `agent/tool-approval.ts` 管理，10 分钟过期，队列已满时直接拒绝。
+- 遇到 `ToolHold` 时停止本轮，不回填该批工具结果。Agent 通过 Adapter 发送 `tool_approval` 段，审批信息不进入模型上下文。并行批次中其他工具可能已经执行，不能假设整批已回滚。
+- 管理员用 `#do-pending` 查看，用 `#do-yes <id...>` 或 `#do-no <id...>` 处理。`agent/approval-runner.ts` 把执行结果或拒绝记录写回原会话。不要从普通调用路径设置已确认标记。
 
-### 面板 API 与 Web 面板
+## 记忆、持久化与定时任务
 
-- `packages/core/api/`：独立 WS 服务（默认 `ws://127.0.0.1:2145/api/v1/ws`，token 鉴权、心跳、action 白名单路由 `router.ts`、事件总线/环形日志缓冲）。各动件在 `api/actions/`；`shutdown` 动作触发主循环 cleanup 优雅退出（桌面客户端停止内置 core 用；不进 web BFF 的转发白名单）。
-- **npm workspaces**：根 `package.json` 声明 `workspaces: ["packages/*"]`，统一 lockfile、依赖提升到根 `node_modules`；`packages/core/` 是 `@cith/core` 子包（运行依赖在其 package.json），`packages/ui/` 是 `@cith/ui`（共享 UI 组件源码直出、无构建步骤，消费端 Vite 负责编译；品牌色内联不挂主题变量），根上只留编排脚本与 TypeScript。`.npmrc`（Electron / electron-builder 镜像）在根。跨包脚本用 `npm run xxx -w packages/web`（-w 收路径，包名亦可）。
-- `packages/web/`：workspace 子包——React 18 + TS + Vite 前端 + Express BFF（`packages/web/server/index.mjs`，:2146，持 `BOT_API_TOKEN`，可选 `WEB_PASSWORD` 登录与自签 HTTPS，SSE `/api/events`）。开发在 `packages/web/` 内 `npm run dev` + `npm run server`；详见 `packages/web/README.md`。
-- `packages/desktop/`：workspace 子包——Electron 桌面客户端（electron-vite：main/preload/renderer 三段，React 18 + TS 渲染层，全 ESM；electron 依赖钉精确版本）。与 core 的消息通道完全解耦，仅经 WS 协议通信（占位协议已接通：消息帧带 `conversationId` + `abort` 中断帧，中断直通 `AgentManager.abortSession()`）；桌面端每条对话在后端是独立会话（`Space.conversationId`，会话 id 为 `user:<userId>#<conversationId>`）；另支持**内置本地 core 模式**——extraResources 携带 `core-bundle/`（装配脚本排除密钥与运行残留，依赖树打成单 `node_modules.tar`，首启由主进程解压回 `resources/core` 以绕开 NSIS 逐文件解压的缓慢安装），主进程以 `ELECTRON_RUN_AS_NODE` 子进程拉起，配置与数据经 `CITH_CONFIG` / `CITH_DATA` 落 `userData/core/`，GUI 内配置、启停、看日志；工程级指南见 `packages/desktop/AGENTS.md`；设置页全部分类已落地（开机自启 / 发送快捷键 / 本地保留条数 / 系统通知均落到真实行为，无占位项）。
+| 状态 | 行为与维护入口 |
+|---|---|
+| 当前上下文 | `agent/recorder.js` 按估算 token 控制体积。每次请求前按 `contextBudgetTokens` 折叠较旧的大段工具参数和结果，保留调用与回执配对 |
+| 短期消息和中期概要 | 轮次结束后后台维护笔记，再检查 `chatSummaryThresholdTokens`。摘要保留近期消息和滚动事实，`#sm` 查看概要。清空时要防止旧摘要异步写回 |
+| 全局笔记 | `agent/notes.ts` 使用独立维护工具，`services/notes-store.ts` 写入 `data/notes.json`。`notesMaxCount` 控制条数 |
+| 长期记忆 | 开启 `enableLongTermMemory` 后，`services/memory-store.ts` 管理本机 Gomory 和旧 Rememori 数据迁移。Gomory 的模型地址和密钥须成对有效，否则一起回退到聊天配置。概要变更前先保存非空旧概要，失败时保留原概要和消息。`get_memory` 批量检索有向关系 |
+| 会话快照 | `agent/session-store.ts` 在 `enableSessionSnapshot` 开启时串行、原子写入 `data/sessions/`。保存记录器、计划、待处理唤醒和用量统计。启动时读取，首次使用时恢复。每轮结束及会话回收后保存，退出时等待写入完成 |
+| 计划与定时任务 | `manage_plan` 和 `#plan` 共用 `agent/plan.ts` 的 PlanBoard。`services/scheduler.js` 持久化到 `data/schedule.json`，到期后 `services/wake.js` 解析 Adapter，同一会话的唤醒串行执行 |
 
-## 开发约定
+会话池上限 50，空闲 24 小时回收。回收后仍可从快照恢复。`#clear` 清空消息与中期概要并重新保存，只有消息、概要、计划和待处理唤醒都为空时才删除快照。快照只保存当前状态，不承担完整历史归档。
 
-- **注释、日志、系统提示词全部中文**，新代码保持一致。
-- 用 `utils/logger.js`，不要用 `console`。
-- **JS 引用 TS 模块时 import 路径显式写 `.ts` 后缀**（构建时 `rewriteRelativeImportExtensions` 自动重写为 `.js`）；导入 interface **必须 `import type`**；JS 文件中用 JSDoc 引用类型：`/** @typedef {import("./xxx.ts").Type} Type */`。
-- `.ts` 中只允许可擦除语法（`erasableSyntaxOnly`：禁 `enum` 等）。
-- 共享类型单一真源：跨模块接口进 `packages/core/types/index.ts`（`CtxEvent` / `Space` / `Context`），消息段类型在 `packages/core/types/segment.ts`；`agent/types.ts` 只留被多模块引用的 Agent 高频词汇（`ChatMessage` / `ToolCall` / `ToolDefinition` / `ToolModule` / `ToolContext` / `ToolHold` / `ToolCallResult`），其余类型随实现模块走——`client.ts` 的 LLM 协议类型（`LlmMessage` / `LlmResult` 等）、`Agent.ts` 的主循环产出（`AgentRunResult` / `ReplyOutcome` / `WakeTrigger` 等）、`plan.ts` 的计划类型、`extensions/registry.ts` 的扩展契约、`tool-approval.ts` 的挂起项——不要在别处重复定义。工具入参类型（`XxxParams`）跟着各自工具模块走，字段一律写 `unknown`（来自模型生成的 JSON，执行时自行归一化）。types 与 `BaseAdapter` 之间的 type-only 循环 import 是允许的（运行时擦除）。
-- 传输相关状态（如 ws socket）留在具体 Adapter 子类，不进 `BaseAdapter`。
-- 上下文组装讲究**前缀缓存友好**：稳定内容在前、易变内容在后；改动时勿打乱这一顺序。
-- 每轮请求的固定底噪主要来自 `system.md`、技能清单与工具定义（`send_message` 单个 ≈ 940 token）：改工具 schema/描述时先想清楚这会让每轮成本涨多少。
+## 面板、桌面与发布
 
-## 如何扩展
+- **面板 API** 在 `api/actions/` 注册动作，由 `api/actions/index.ts` 加载，`api/router.ts` 分发。向浏览器开放新动作时同步检查 Web BFF 的转发白名单。令牌留在服务端，`shutdown` 仅用于直连管理 API，不加入 BFF 白名单。
+- **桌面端** 使用 Electron 主进程、preload 和 React 渲染层。主进程维护后端 WS、IPC、设置及本地 Core 生命周期。客户端本地聊天记录与 Core 会话快照分别保存。共享组件由 `@cith/ui` 直接导出源码，交给消费端 Vite 编译，品牌色沿用组件内联约定。
+- **内置 Core** 由 `scripts/stage-desktop-core.js` 从构建结果装配到 `core-bundle/`，排除密钥和运行数据。生产依赖归档为 `node_modules.tar` 并生成校验清单。安装包中入口位于 `resources/core/index.js`，主进程准备依赖后以 `ELECTRON_RUN_AS_NODE` 启动子进程。
+- **Docker** 使用 `docker compose run --rm core setup` 初始化，`docker compose up -d` 启动。默认只映射 OneBot 和桌面端口到宿主机回环地址。改部署逻辑时同时检查 `Dockerfile`、`.dockerignore`、`compose.yaml`、`docker/entrypoint.sh` 和 `docker/setup.ts`。
 
-- **加用户命令**：`pipeline/handlers/user-commands.js` 的 `cmds` 数组加一项（`name` / `description` / `needsAdmin` / `params` / `handler`）。
-- **加关键词匹配**：没有独立的关键词命令框架，直接写在 `user-commands.js` 的 handler 里判断文本。
-- **加工具**：`agent/tools/` 下新建模块 → 在 `toolRegistry` 登记；需要门禁的工具在 `callTool()` 里按工具名加分支。
-- **加扩展工具来源**：`agent/extensions/` 下实现 `ExtensionProvider`（发现 / 调用 / 生命周期）→ `registry.ts` 登记；其工具定义不进工具表，模型经 `search_tools` / `use_tool` 动态发现与调用。
-- **加 MCP Server**：写进 `packages/core/config.json` 的 `mcpServers`（按 `name` 增量合并规则，见上）。默认自带 `websearch`（open-websearch，无需凭据）；其工具不进工具表，模型经固定注入的来源目录感知存在，经 `search_tools` / `use_tool` 发现与调用。
-- **加聊天平台**：`bot/servers/` 加一个 `BaseServer` 子类（实现 `toSegments` 把平台消息归一化为统一段、`toEventMeta` 出元信息，媒体在 `toSegments` 内就地落地）+ `bot/adapters/` 加一个 `BaseAdapter` 子类（实现 `sendMsg()` 单条消息原语、`sendReply()` 本通道的发言执行策略——合并/节奏等语义自己定义、声明 `channel` 与 `replyCapabilities()`），并在 `services/adapter-registry.js` 注册；管道与处理器零改动。
-- **加技能**：`packages/core/skills/<名称>/SKILL.md`（frontmatter `name`、`description`）+ `scripts/` 下 JS 脚本（`process.argv[2]` 收 JSON 参数、`console.log` 出结果，经 `run_shell` 执行）。社区技能经内置 `skills/skill-manager/` 从 GitHub 安装；强加载机制（frontmatter `force` + 正文注入）已删除，SKILL.md 正文不进上下文。
+### 桌面版本由编码代理负责
 
-## 仓库注意
+一批改动只要改变桌面客户端或内置 Core 的用户可见行为、修复问题，或影响安装和启动，就在同一批更新 `packages/desktop/package.json` 的 `version` 和根 `package-lock.json` 的桌面 workspace 版本。修复默认递增补丁号，新功能和破坏性改动按语义化版本及发布计划选择次版本或主版本。
 
-- gitignored 的本地路径：`packages/core/config.json`、`packages/core/app.pem`、`mcp/`（本地 MCP server，如 `mcp/github-server`）、`packages/core/data/gomory/`（长期记忆）、`packages/core/data/sessions/`（会话快照）、`packages/core/data/images/`（微信图片落地缓存）、`packages/core/data/voices/`（QQ 语音转码落地）、`packages/core/data/wechatbot*/`（微信登录凭证）、`packages/core/stickers/manifest.dev.json`、`packages/core/prompts/*.bak`、`packages/web/.env`、`dist/`。sticker manifest 有 `manifest.example.json` 模板。
+从根目录运行 `npm version patch --workspace packages/desktop --no-git-tag-version`，需要时替换为 `minor` 或 `major`，检查清单和锁文件差异。仅修改普通文档或测试时不改版本。内部提示词和技能文件属于运行时资源。
+
+### CI 的验证范围
+
+- `.github/workflows/tests.yml` 在 Ubuntu、Node 24 上安装依赖并运行 `npm test`，也供其他工作流调用。
+- `.github/workflows/docker-linux.yml` 在测试后构建镜像，检查配置隔离、初始化、启动、重建后保留本地提示词和 SIGTERM 退出。符合发布条件时推送到 GHCR。
+- `.github/workflows/desktop-windows.yml` 监听桌面、内置 Core、共享 UI 和打包相关变更。Windows 构建运行全量测试，校验内置 Core、依赖归档和更新配置。工作流把运行编号加到桌面基础版本的补丁号上，发布 `desktop-v<版本>`，本地不要预加运行编号。
