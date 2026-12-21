@@ -98,7 +98,7 @@ OneBot 和桌面服务在接入令牌为占位值时跳过握手鉴权。部署�
 
 ### Agent 循环与模型协议
 
-- `AgentManager.ts` 按 `from:id` 或 `from:id#conversationId` 管理实例。桌面端每条对话有独立的 `conversationId`，不改变用户身份。同一会话运行中再次调用 `run()` 会跳过本次请求。`#stop` 和桌面 `abort` 帧可中断当前任务。
+- `AgentManager.ts` 按 `from:id` 或 `from:id#conversationId` 管理实例。桌面端每条对话有独立的 `conversationId`，不改变用户身份。运行中收到的直接消息逐条写入记忆，`pendingMessage` 让下一步强制调用 `send_message`，连发只触发一次。正常收尾时仍有新消息则继续处理。`#stop` 和桌面 `abort` 帧可中断当前任务。
 - 每次 `run()` 重扫技能并读取扩展来源目录。组装请求时保持稳定内容在前，顺序为内部提示词、个性提示词、技能列表、扩展目录、全局笔记、中期概要、历史消息、活跃计划和唤醒信息。临时指令加在尾部，避免破坏前缀缓存。
 - `services/prompt-store.ts` 的 `readPromptMessages()` 供主对话和笔记维护共用，每次组装时重读。内部 `prompts/system.md` 随包分发，不暴露管理接口。Web 和桌面本地模式只编辑 `prompts/personality.md`，首次保存创建，更新时保留上一版 `.bak`。
 - `bot/adapters/reply-tool.ts` 根据当前通道生成首个工具 `send_message`。每批先并行执行普通工具，再处理发言。每个已记录的 `assistant.tool_calls` 调用必须有对应 `role: "tool"` 和匹配的 `tool_call_id`。发送失败或部分失败也要将真实结果回传。

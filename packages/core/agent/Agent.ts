@@ -68,6 +68,7 @@ export default class Agent {
     private running = false;
     private aborted = false;
     private controller: AbortController | null = null;
+    pendingMessage = false;
     pendingTrigger: WakeTrigger | null = null;
     private extensionOverview: ExtensionOverviewEntry[] = [];
     private usageRequests = 0;
@@ -93,20 +94,23 @@ export default class Agent {
             await reloadSkills();
             this.extensionOverview = await extensionRegistry.overview();
 
-            const outcome = await this.runLoop(ctx);
-            if (typeof outcome === "string") {
-                await this.sendPlain(ctx, `ERROR:${outcome}`);
-                return;
-            }
-            if (isAbortedOutcome(outcome)) return;
-            // 门禁挂起：本轮不再产出回复，询问段由 Agent 经适配器直接发出；挂起信息不进对话记忆
-            if (isHeldOutcome(outcome)) {
-                await this.deliverApproval(ctx, outcome.held);
-                return;
-            }
-            if (outcome.acts !== null) this.recordReply(outcome.acts);
+            do {
+                const outcome = await this.runLoop(ctx);
+                if (typeof outcome === "string") {
+                    await this.sendPlain(ctx, `ERROR:${outcome}`);
+                    return;
+                }
+                if (isAbortedOutcome(outcome)) return;
+                // 门禁挂起：本轮不再产出回复，询问段由 Agent 经适配器直接发出；挂起信息不进对话记忆
+                if (isHeldOutcome(outcome)) {
+                    await this.deliverApproval(ctx, outcome.held);
+                    return;
+                }
+                if (outcome.acts !== null) this.recordReply(outcome.acts);
+            } while (this.pendingMessage && !this.aborted);
         }
         finally {
+            this.pendingMessage = false;
             this.controller = null
             this.running = false
             void this.postRunMaintenance();
@@ -153,18 +157,20 @@ export default class Agent {
 
         while (true) {
             if (this.aborted) return this.abortedOutcome();
-            const reportDue = roundsSinceConvergence >= reportEvery;
+            const instruction = this.pendingMessage ? PENDING_MESSAGE_INSTRUCTION
+                : roundsSinceConvergence >= reportEvery ? CONVERGE_INSTRUCTION : undefined;
+            this.pendingMessage = false;
 
             // 工作阈值守护：请求前守体积，工具痕迹累积超预算时折叠最旧的部分，避免长工具链把上下文撑爆
             this.memory.compactIfNeeded(config.contextBudgetTokens);
             const tools = this.availableTools(replyTool);
-            const result = reportDue ? await this.askForReport(tools, replyTool) : await this.ask(tools);
+            const result = instruction ? await this.askForReply(tools, replyTool, instruction) : await this.ask(tools);
             if (this.aborted) return this.abortedOutcome();
             if (typeof result === "string") return result;
 
             const calls = result.message.tool_calls ?? [];
 
-            if (calls.length === 0 && !reportDue) {
+            if (calls.length === 0 && !instruction) {
                 const text = (result.message.content ?? "").trim();
                 // 正文为空 = 模型选择本轮不发言：既无内容可纠偏，也没有可桥接的文本，直接收尾
                 if (text === "") return { acts: hasSpoken ? null : [] };
@@ -199,7 +205,7 @@ export default class Agent {
             for (const receipt of receipts) this.recordToolResult(receipt.call, receipt.output);
             if (this.aborted) return this.abortedOutcome();
 
-            roundsSinceConvergence = reportDue ? 0 : roundsSinceConvergence + 1;
+            roundsSinceConvergence = instruction ? 0 : roundsSinceConvergence + 1;
 
             // 结束请求在本批工具执行和回执记录完成后生效
             if (otherCalls.some((call) => call.function.name === FINISH_TURN_TOOL_NAME)) {
@@ -280,11 +286,11 @@ export default class Agent {
         return [replyTool.definition, ...getAllTools()];
     }
 
-    private async askForReport(tools: ToolDefinition[], replyTool: ReplyTool): Promise<LlmResult | string> {
+    private async askForReply(tools: ToolDefinition[], replyTool: ReplyTool, instruction: string): Promise<LlmResult | string> {
         const toolChoice: LlmToolChoice = { type: "function", function: { name: replyTool.definition.function.name } };
-        const forced = await this.ask(tools, CONVERGE_INSTRUCTION, toolChoice);
+        const forced = await this.ask(tools, instruction, toolChoice);
         if (typeof forced !== "string" || this.aborted) return forced;
-        return this.ask(tools, CONVERGE_INSTRUCTION);
+        return this.ask(tools, instruction);
     }
 
 
@@ -464,6 +470,7 @@ function errorMessage(err: unknown): string {
 }
 
 const CONVERGE_INSTRUCTION = "已到达收敛轮：请用 send_message 汇报当前进展或阶段性结论。";
+const PENDING_MESSAGE_INSTRUCTION = "用户在任务执行期间发来了新消息，请先用 send_message 回应新消息，不要发送空数组。";
 
 /** 渲染「定时苏醒」触发说明：让模型知道自己是被闹钟叫醒的，而不是收到新消息 */
 function renderTrigger(trigger: WakeTrigger | null | undefined): string | null {

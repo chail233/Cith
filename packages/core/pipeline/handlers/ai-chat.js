@@ -21,9 +21,13 @@ export default async function aiChat(ctx) {
             ...(message.length ? { message } : {}),
         },
     };
-    getAgent(ctx.space).memory.add(msg);
-
-    await getAgent(ctx.space).run(ctx);
+    const agent = getAgent(ctx.space);
+    agent.memory.add(msg);
+    if (agent.isRunning) {
+        agent.pendingMessage = true;
+    } else {
+        await agent.run(ctx);
+    }
 
     return true;
 }

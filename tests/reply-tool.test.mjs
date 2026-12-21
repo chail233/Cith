@@ -121,7 +121,8 @@ mock.module("../packages/core/agent/client.ts", {
         callLLM: async (opts) => {
             calls.push(opts);
             assert.ok(responses.length > 0, "发起了预期之外的模型请求");
-            return responses.shift();
+            const response = responses.shift();
+            return typeof response === "function" ? response() : response;
         },
     },
 });
@@ -140,6 +141,11 @@ mock.module("../packages/core/agent/session-store.ts", {
 });
 
 const { default: Agent } = await import("../packages/core/agent/Agent.ts");
+let chatAgent;
+mock.module("../packages/core/agent/AgentManager.ts", {
+    namedExports: { getAgent: () => chatAgent },
+});
+const { default: aiChat } = await import("../packages/core/pipeline/handlers/ai-chat.js");
 
 /** 只记录写入的记忆替身 */
 function fakeMemory() {
@@ -389,6 +395,42 @@ test("纠偏后仍纯文本时桥接成文本段发出", async () => {
     assert.deepEqual(adapter.sent, ["第二版答案"], "把最后一次正文当发言发出");
     assert.ok(memory.added.some((m) => Array.isArray(m.content?.action)), "桥接的发言照常写入 assistant 记忆");
 });
+
+for (const [label, first] of [
+    ["普通工具", toolCall("run_shell")],
+    ["结束工具", toolCall(FINISH_TURN_TOOL_NAME)],
+    ["静默收尾", { message: { content: null }, usage: null }],
+]) {
+    test(`在途请求返回${label}时，连发的用户消息只强制下一步回应一次`, async () => {
+        const memory = fakeMemory();
+        memory.getAll = () => memory.added.slice();
+        chatAgent = new Agent({ sessionId: "test", memory });
+        const adapter = fakeAdapter();
+        const send = (text) => aiChat({
+            adapter, space: { from: "user", id: "u1" }, userId: "u1",
+            message: [{ type: "text", data: { text } }],
+        });
+        const segments = [{ type: "text", data: { text: "正在编译，还没完成" } }];
+        responses = [
+            async () => {
+                await send("进度如何？");
+                await send("编译完了吗？");
+                assert.equal(calls.length, 1, "插话不能并发启动新循环");
+                return first;
+            },
+            replyToolCall({ segments }),
+            toolCall(FINISH_TURN_TOOL_NAME),
+        ];
+
+        await send("开始编译");
+
+        assert.deepEqual(calls.map(c => c.toolChoice?.function.name), [undefined, REPLY_TOOL_NAME, undefined]);
+        assert.deepEqual(calls[1].tools, calls[0].tools);
+        assert.deepEqual(calls[1].messages.filter(m => m.role === "user").map(m => m.content.message[0].data.text),
+            ["开始编译", "进度如何？", "编译完了吗？"]);
+        assert.deepEqual(adapter.sent, [segments]);
+    });
+}
 
 test("到达收敛点时用 tool_choice 强制调用发言工具，工具表不变，汇报后继续循环", async () => {
     const every = config.toolChainConvergeRounds;
