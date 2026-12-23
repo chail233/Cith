@@ -1,0 +1,14 @@
+/bin/
+/cith
+/cith.exe
+/*.test
+/*.test.exe
+/coverage.out
+/config.json
+/config.json.tmp
+/.env
+/data/
+/workspace/
+/prompts/personality.md
+/prompts/*.bak
+/prompts/*.tmp
