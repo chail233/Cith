@@ -3,7 +3,54 @@ package onebot
 import (
 	"encoding/json"
 	"testing"
+	"testing/synctest"
+
+	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 )
+
+func TestChatMessagePipeline(t *testing.T) {
+	var events []adapter.NormalEvent
+	server := &Server{runPipeline: func(event adapter.NormalEvent) {
+		events = append(events, event)
+	}}
+	for _, input := range []string{
+		`{"message_type":"private","user_id":42,"message_id":"1","message":"你好"}`,
+		`{"message_type":"group","group_id":"123","user_id":42,"message_id":-2,
+		  "self_id":9007199254740993,"sender":{"nickname":"小明"},"message":[
+		    {"type":"at","data":{"qq":9007199254740993}},
+		    {"type":"text","data":{"text":"看看"}},
+		    {"type":"image","data":{"url":"https://example.org/a","summary":"图片"}},
+		    {"type":"reply","data":{"id":-1}},
+		    {"type":"record","data":{"duration":"3"}}
+		  ]}`,
+		`{"message_type":"private","user_id":42,"message":[]}`,
+	} {
+		// 每条消息的异步回调完成后再检查下一条。
+		synctest.Test(t, func(t *testing.T) {
+			if err := server.handleChatMessage([]byte(input)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if len(events) != 2 {
+		t.Fatalf("期望收到两条非空消息，实际收到 %d 条", len(events))
+	}
+	private, group := events[0], events[1]
+	if private.Space != (adapter.Space{Channel: "onebot", From: "user", ID: "42"}) ||
+		len(private.Message) != 1 || private.Message[0].Data["text"] != "你好" {
+		t.Fatalf("私聊消息转换错误: %+v", private)
+	}
+	if group.Space != (adapter.Space{Channel: "onebot", From: "group", ID: "123"}) ||
+		group.UserID != "42" || group.NickName != "小明" || group.MessageID != "-2" || group.Adapter != server {
+		t.Fatalf("群聊元数据错误: %+v", group)
+	}
+	m := group.Message
+	if len(m) != 5 || m[0].Type != "mention" || m[0].Data["isSelf"] != true ||
+		m[1].Data["text"] != "看看" || m[2].Data["alt"] != "图片" ||
+		m[3].Data["id"] != "-1" || m[4].Type != "voice" || m[4].Data["duration"] != 3.0 {
+		t.Fatalf("群聊消息段转换错误: %+v", m)
+	}
+}
 
 func parseAs[T any](t *testing.T, data string) T {
 	t.Helper()

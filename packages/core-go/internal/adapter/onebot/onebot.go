@@ -1,19 +1,31 @@
 package onebot
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 
+	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/coder/websocket"
 )
 
 const path = "/onebot/v11/ws"
 
 type Server struct {
-	wsPort int
+	wsPort      int
+	runPipeline func(event adapter.NormalEvent)
+}
+
+func NewServer(cfg *config.Config, pipeline func(event adapter.NormalEvent)) *Server {
+	server := &Server{}
+	server.wsPort = cfg.OnebotPort
+	server.runPipeline = pipeline
+	return server
 }
 
 func (server *Server) Start() error {
@@ -48,7 +60,7 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := server.handleMessage(data); err != nil {
-			slog.Warn("解析 OneBot 消息失败", "错误", err)
+			slog.Warn("处理 OneBot 消息err:", "错误", err)
 		}
 	}
 }
@@ -83,7 +95,133 @@ func (server *Server) handleChatMessage(data []byte) error {
 		return err
 	}
 	slog.Debug("收到 OneBot 消息", "类型", event.MessageType)
+	space := adapter.Space{Channel: "onebot"}
+	switch event.MessageType {
+	case "private":
+		space.From, space.ID = "user", string(event.UserID)
+	case "group":
+		space.From, space.ID = "group", string(event.GroupID)
+	default:
+		return fmt.Errorf("未知的 OneBot 消息类型 %q", event.MessageType)
+	}
+
+	message, err := normalizeMessage(event)
+	if err != nil || len(message) == 0 || server.runPipeline == nil {
+		return err
+	}
+	if event.UserID == "" || space.ID == "" {
+		return fmt.Errorf("OneBot 消息缺少发送者或会话 ID")
+	}
+	nickname := event.Sender.Nickname
+	if nickname == "" {
+		nickname = "未知"
+	}
+	go server.runPipeline(adapter.NormalEvent{
+		Adapter:   server,
+		MessageID: string(event.MessageID),
+		Message:   message,
+		Space:     space,
+		UserID:    string(event.UserID),
+		NickName:  nickname,
+	})
 	return nil
+}
+
+func normalizeMessage(event MessageEvent) ([]adapter.MessageSegment, error) {
+	if len(event.Message) > 0 && event.Message[0] == '"' {
+		var text string
+		if err := json.Unmarshal(event.Message, &text); err != nil || text == "" {
+			return nil, err
+		}
+		return []adapter.MessageSegment{{Type: "text", Data: map[string]any{"text": text}}}, nil
+	}
+	segments, err := event.Segments()
+	if err != nil {
+		return nil, err
+	}
+	message := make([]adapter.MessageSegment, 0, len(segments))
+	for _, segment := range segments {
+		var data map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(segment.Data))
+		decoder.UseNumber()
+		if err := decoder.Decode(&data); err != nil {
+			return nil, fmt.Errorf("解析 %s 消息段失败: %w", segment.Type, err)
+		}
+		if data == nil || segment.Type == "" {
+			return nil, fmt.Errorf("OneBot 消息段缺少类型或数据")
+		}
+		message = append(message, normalizeSegment(segment.Type, data, event.SelfID))
+	}
+	return message, nil
+}
+
+func normalizeSegment(kind string, data map[string]any, selfID ID) adapter.MessageSegment {
+	field := func(key string) string {
+		switch value := data[key].(type) {
+		case string:
+			return value
+		case json.Number:
+			return value.String()
+		}
+		return ""
+	}
+	switch kind {
+	case "at":
+		id, name := field("qq"), field("name")
+		isSelf := selfID != "" && id == string(selfID)
+		if isSelf {
+			name = "我"
+		} else if id == "all" && name == "" {
+			name = "全体成员"
+		}
+		kind = "mention"
+		data = map[string]any{"id": id, "isSelf": isSelf, "name": name}
+	case "reply":
+		data["id"] = field("id")
+	case "image", "record", "file":
+		data["media"] = map[string]any{"uri": field("url")}
+		switch kind {
+		case "image":
+			if alt := field("summary"); alt != "" {
+				data["alt"] = alt
+			}
+		case "record":
+			kind = "voice"
+			duration, err := strconv.ParseFloat(field("duration"), 64)
+			if err == nil && duration > 0 && !math.IsInf(duration, 1) {
+				data["duration"] = duration
+			} else {
+				delete(data, "duration")
+			}
+		case "file":
+			if field("name") == "" {
+				data["name"] = field("file")
+			}
+		}
+	case "share":
+		kind = "link_card"
+		if content := field("content"); content != "" {
+			data["description"] = content
+		}
+	case "json":
+		kind = "link_card"
+		var card struct {
+			Meta struct {
+				Detail struct{ Title string } `json:"detail_1"`
+				News   struct{ Title string }
+			}
+		}
+		title := "分享"
+		if json.Unmarshal([]byte(field("data")), &card) == nil {
+			if card.Meta.Detail.Title != "" {
+				title = card.Meta.Detail.Title
+			} else if card.Meta.News.Title != "" {
+				title = card.Meta.News.Title
+			}
+		}
+		data = map[string]any{"title": title}
+	}
+	return adapter.MessageSegment{Type: kind, Data: data}
 }
 
 func (server *Server) handleNotice(data []byte) error {
