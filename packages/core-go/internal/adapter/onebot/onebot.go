@@ -17,14 +17,14 @@ import (
 const path = "/onebot/v11/ws"
 
 type Server struct {
-	wsPort      int
-	runPipeline func(event adapter.NormalEvent)
+	wsPort   int
+	pipeline adapter.Pipeline
 }
 
-func NewServer(cfg *config.Config, pipeline func(event adapter.NormalEvent)) *Server {
+func NewServer(cfg *config.Config, pipeline adapter.Pipeline) *Server {
 	server := &Server{}
 	server.wsPort = cfg.OnebotPort
-	server.runPipeline = pipeline
+	server.pipeline = pipeline
 	return server
 }
 
@@ -106,7 +106,7 @@ func (server *Server) handleChatMessage(data []byte) error {
 	}
 
 	message, err := normalizeMessage(event)
-	if err != nil || len(message) == 0 || server.runPipeline == nil {
+	if err != nil || len(message) == 0 || server.pipeline == nil {
 		return err
 	}
 	if event.UserID == "" || space.ID == "" {
@@ -116,7 +116,7 @@ func (server *Server) handleChatMessage(data []byte) error {
 	if nickname == "" {
 		nickname = "未知"
 	}
-	go server.runPipeline(adapter.NormalEvent{
+	go server.pipeline.Run(adapter.NormalEvent{
 		Adapter:   server,
 		MessageID: string(event.MessageID),
 		Message:   message,

@@ -4,6 +4,10 @@ type Adapter interface {
 	Start() error
 }
 
+type Pipeline interface {
+	Run(event NormalEvent)
+}
+
 // NormalEvent 是适配器归一化后传给 buildContext 的事件。
 type NormalEvent struct {
 	Adapter   Adapter

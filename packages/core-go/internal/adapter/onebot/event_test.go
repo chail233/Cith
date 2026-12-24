@@ -8,11 +8,17 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 )
 
+type recordingPipeline struct {
+	events []adapter.NormalEvent
+}
+
+func (p *recordingPipeline) Run(event adapter.NormalEvent) {
+	p.events = append(p.events, event)
+}
+
 func TestChatMessagePipeline(t *testing.T) {
-	var events []adapter.NormalEvent
-	server := &Server{runPipeline: func(event adapter.NormalEvent) {
-		events = append(events, event)
-	}}
+	pipeline := &recordingPipeline{}
+	server := &Server{pipeline: pipeline}
 	for _, input := range []string{
 		`{"message_type":"private","user_id":42,"message_id":"1","message":"你好"}`,
 		`{"message_type":"group","group_id":"123","user_id":42,"message_id":-2,
@@ -32,6 +38,7 @@ func TestChatMessagePipeline(t *testing.T) {
 			}
 		})
 	}
+	events := pipeline.events
 	if len(events) != 2 {
 		t.Fatalf("期望收到两条非空消息，实际收到 %d 条", len(events))
 	}

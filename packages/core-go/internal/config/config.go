@@ -1,5 +1,203 @@
 package config
 
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+)
+
+const (
+	defaultConfigPath                 = "config.json"
+	defaultOnebotPort                 = 2365
+	defaultDesktopPort                = 2147
+	defaultEnableOnebot               = true
+	defaultEnableWechat               = true
+	defaultWechatStorageDir           = ".wechatbot"
+	defaultWebPort                    = 2145
+	defaultWebPath                    = "/api/v1/ws"
+	defaultWebLogBufferSize           = 1000
+	defaultTargetGroupID              = "your_group_id"
+	defaultTargetUserID               = "your_user_id"
+	defaultLLMTimeout                 = 60_000
+	defaultToolTimeout                = 180_000
+	defaultToolChainConvergeRounds    = 10
+	defaultEnableProactiveChat        = true
+	defaultProactiveChatLimit         = 20
+	defaultContextBudgetTokens        = 24_000
+	defaultChatSummaryThresholdTokens = 12_000
+	defaultEnableSessionSnapshot      = true
+	defaultNotesMaxCount              = 50
+	defaultEnableLongTermMemory       = true
+	defaultShellGate                  = "guard"
+)
+
 type Config struct {
-	OnebotPort int `json:"onebot_port"`
+	OnebotPort       int       `json:"wsPort"`
+	DesktopPort      int       `json:"desktopPort"`
+	DesktopMarkdown  bool      `json:"desktopMarkdown"`
+	WechatStorageDir string    `json:"wechatStorageDir"`
+	EnableOnebot     bool      `json:"enableOnebot"`
+	EnableWechat     bool      `json:"enableWechat"`
+	Token            string    `json:"token"`
+	Web              WebConfig `json:"web"`
+
+	TargetGroupID []string          `json:"targetGroupId"`
+	TargetUserID  []string          `json:"targetUserId"`
+	SelfId        string            `json:"selfId"`
+	Owner         []string          `json:"owner"`
+	Members       map[string]string `json:"members"`
+
+	LLMAPIURL       string `json:"llmApiUrl"`
+	LLMVisionAPIURL string `json:"llmVisionApiUrl"`
+	AIAPIKey        string `json:"aiApiKey"`
+	VisionAPIKey    string `json:"visionApiKey"`
+	ChatModel       string `json:"chatModel"`
+	VisionModel     string `json:"visionModel"`
+	LLMTimeout      int    `json:"llmTimeout"`
+	GuardAPIURL     string `json:"guardApiUrl"`
+	GuardAPIKey     string `json:"guardApiKey"`
+	GuardModel      string `json:"guardModel"`
+
+	ProactiveChatLimit         int  `json:"proactiveChatLimit"`
+	EnableProactiveChat        bool `json:"enableProactiveChat"`
+	ToolOutput                 bool `json:"toolOutput"`
+	ToolTimeout                int  `json:"toolTimeout"`
+	ToolChainConvergeRounds    int  `json:"toolChainConvergeRounds"`
+	ContextBudgetTokens        int  `json:"contextBudgetTokens"`
+	ChatSummaryThresholdTokens int  `json:"chatSummaryThresholdTokens"`
+	EnableSessionSnapshot      bool `json:"enableSessionSnapshot"`
+	NotesMaxCount              int  `json:"notesMaxCount"`
+
+	EnableLongTermMemory bool   `json:"enableLongTermMemory"`
+	GomoryAPIURL         string `json:"gomoryApiUrl"`
+	GomoryAPIKey         string `json:"gomoryApiKey"`
+	GomoryModel          string `json:"gomoryModel"`
+
+	ShellGate  string            `json:"shellGate"`
+	MCPServers []MCPServerConfig `json:"mcpServers"`
+}
+
+type WebConfig struct {
+	Port          int    `json:"port"`
+	Path          string `json:"path"`
+	Token         string `json:"token"`
+	LogBufferSize int    `json:"logBufferSize"`
+}
+
+type MCPServerConfig struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Transport   string            `json:"transport"`
+	Command     string            `json:"command"`
+	Args        []string          `json:"args"`
+	Env         map[string]string `json:"env"`
+	URL         string            `json:"url"`
+	Headers     map[string]string `json:"headers"`
+	Disabled    bool              `json:"disabled"`
+}
+
+func LoadConfig(path string) *Config {
+	if path == "" {
+		path = defaultConfigPath
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		slog.Error("读取配置文件失败", "错误", err)
+		return nil
+	}
+
+	cfg := &Config{
+		OnebotPort:       defaultOnebotPort,
+		DesktopPort:      defaultDesktopPort,
+		EnableOnebot:     defaultEnableOnebot,
+		EnableWechat:     defaultEnableWechat,
+		WechatStorageDir: defaultWechatStorageDir,
+		Web: WebConfig{
+			Port:          defaultWebPort,
+			Path:          defaultWebPath,
+			LogBufferSize: defaultWebLogBufferSize,
+		},
+		TargetGroupID:              []string{defaultTargetGroupID},
+		TargetUserID:               []string{defaultTargetUserID},
+		Members:                    make(map[string]string),
+		LLMTimeout:                 defaultLLMTimeout,
+		ToolTimeout:                defaultToolTimeout,
+		ToolChainConvergeRounds:    defaultToolChainConvergeRounds,
+		EnableProactiveChat:        defaultEnableProactiveChat,
+		ProactiveChatLimit:         defaultProactiveChatLimit,
+		ContextBudgetTokens:        defaultContextBudgetTokens,
+		ChatSummaryThresholdTokens: defaultChatSummaryThresholdTokens,
+		EnableSessionSnapshot:      defaultEnableSessionSnapshot,
+		NotesMaxCount:              defaultNotesMaxCount,
+		EnableLongTermMemory:       defaultEnableLongTermMemory,
+		ShellGate:                  defaultShellGate,
+	}
+	if err := json.Unmarshal(data, cfg); err != nil {
+		slog.Error("解析配置文件失败", "文件", path, "错误", err)
+		return nil
+	}
+	if err := cfg.validate(); err != nil {
+		slog.Error("配置检查失败", "文件", path, "错误", err)
+		return nil
+	}
+	if cfg.EnableOnebot && !configured(cfg.SelfId) {
+		slog.Warn("未配置 selfId，请检查机器人 QQ 号")
+	}
+	if !configured(cfg.Token) || len(cfg.Token) < 8 {
+		slog.Warn("接入令牌 token 未配置或过短")
+	}
+	if !configured(cfg.Web.Token) || len(cfg.Web.Token) < 8 {
+		slog.Warn("面板令牌 web.token 未配置或过短")
+	}
+	return cfg
+}
+
+func configured(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" && !strings.HasPrefix(strings.ToLower(value), "your_")
+}
+
+func (cfg *Config) validate() error {
+	if !slices.ContainsFunc(cfg.Owner, configured) {
+		return fmt.Errorf("owner 至少需要一个有效的管理员 ID")
+	}
+	endpoint, err := url.Parse(cfg.LLMAPIURL)
+	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+		return fmt.Errorf("llmApiUrl 必须是有效的 HTTP 或 HTTPS 地址")
+	}
+	if !configured(cfg.AIAPIKey) || !configured(cfg.ChatModel) {
+		return fmt.Errorf("请填写有效的 aiApiKey 和 chatModel")
+	}
+	if cfg.TargetGroupID == nil || cfg.TargetUserID == nil {
+		return fmt.Errorf("targetGroupId 和 targetUserId 必须是数组，不能为 null")
+	}
+	if len(cfg.TargetGroupID) > 0 && len(cfg.TargetUserID) > 0 &&
+		!slices.ContainsFunc(cfg.TargetGroupID, configured) && !slices.ContainsFunc(cfg.TargetUserID, configured) {
+		return fmt.Errorf("targetGroupId 或 targetUserId 至少配置一个有效 ID，空数组表示全放行")
+	}
+	ports := map[string]int{"desktopPort": cfg.DesktopPort, "web.port": cfg.Web.Port}
+	if cfg.EnableOnebot {
+		ports["wsPort"] = cfg.OnebotPort
+	}
+	used := make(map[int]string)
+	for name, port := range ports {
+		if port < 1 || port > 65535 {
+			return fmt.Errorf("%s 必须在 1 到 65535 之间", name)
+		}
+		if other, ok := used[port]; ok {
+			return fmt.Errorf("%s 与 %s 端口冲突", name, other)
+		}
+		used[port] = name
+	}
+	if cfg.LLMTimeout < 0 || cfg.ToolTimeout < 0 {
+		return fmt.Errorf("llmTimeout 和 toolTimeout 不能为负数")
+	}
+	if cfg.ShellGate != "guard" && cfg.ShellGate != "open" {
+		return fmt.Errorf("shellGate 仅支持 guard 或 open")
+	}
+	return nil
 }
