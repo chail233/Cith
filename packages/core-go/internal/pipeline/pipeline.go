@@ -21,6 +21,9 @@ func NewPipeline(cfg *config.Config) Pipeline {
 
 func (p Pipeline) Run(event adapter.NormalEvent) {
 	ctx := p.buildContext(event)
+	if !ctx.IsTarget {
+		return
+	}
 	for _, handle := range p.handlers {
 		handle(&ctx)
 		if ctx.Handled {
