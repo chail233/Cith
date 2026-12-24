@@ -6,13 +6,25 @@ import (
 )
 
 type Pipeline struct {
-	cfg *config.Config
+	cfg      *config.Config
+	handlers []func(*Context)
 }
 
 func NewPipeline(cfg *config.Config) Pipeline {
-	return Pipeline{cfg: cfg}
+	pipeline := Pipeline{cfg: cfg}
+	pipeline.handlers = []func(*Context){
+		handleCommand,
+		handleChat,
+	}
+	return pipeline
 }
 
 func (p Pipeline) Run(event adapter.NormalEvent) {
-	panic("implement me")
+	ctx := p.buildContext(event)
+	for _, handle := range p.handlers {
+		handle(&ctx)
+		if ctx.Handled {
+			break
+		}
+	}
 }
