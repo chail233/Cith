@@ -26,7 +26,10 @@ func TestLoadConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const base = `{"llmApiUrl":"http://localhost:8081/v1","chatModel":"test","aiApiKey":"test","targetUserId":[],`
+	const base = `{
+		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
+		"models":{"chat":{"provider":"local","model":"test"}},
+		"targetUserId":[],`
 	write("config.json", base+`"owner":["9007199254740993"]}`)
 	write("custom.json", base+`"owner":["alice","42"],"enableOnebot":false,"wsPort":0,"toolTimeout":0,"web":{"port":9000}}`)
 	cfg := LoadConfig("custom.json")
@@ -47,7 +50,7 @@ func TestLoadConfig(t *testing.T) {
 		base + `"owner":["1"],"wsPort":2145}`, base + `"owner":["1"],"wsPort":65536}`,
 		base + `"owner":["1"],"shellGate":"invalid"}`, base + `"owner":["1"],"toolTimeout":-1}`,
 		base + `"owner":["1"],"targetGroupId":null}`,
-		`{"owner":["1"],"targetUserId":[],"aiApiKey":"test","chatModel":"test","llmApiUrl":"invalid"}`,
+		`{"owner":["1"],"targetUserId":[],"aiApiKey":"test","chatModel":"test","llmApiUrl":"https://example.com/v1"}`,
 	} {
 		write(path, data)
 		if LoadConfig(path) != nil {
@@ -57,5 +60,60 @@ func TestLoadConfig(t *testing.T) {
 		if err != nil || string(got) != data {
 			t.Fatal("无效配置不应被覆盖")
 		}
+	}
+}
+
+func TestLoadModelBindings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data := `{
+		"owner": ["1"], "targetUserId": [],
+		"providers": {
+			"cloud": {"type":"anthropic","apiKey":"test-key"},
+			"local": {"type":"openai-compatible","baseUrl":"http://localhost:11434/v1"}
+		},
+		"models": {
+			"chat": {"provider":"cloud","model":"chat-model"},
+			"vision": {"provider":"cloud","model":"vision-model"},
+			"guard": {"provider":"local","model":"guard-model"},
+			"gomory": {"provider":"local","model":"memory-model"}
+		}
+	}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := LoadConfig(path)
+	if cfg == nil {
+		t.Fatal("多提供商配置加载失败")
+	}
+	if cfg.Models["chat"].Provider != cfg.Models["vision"].Provider ||
+		cfg.Providers[cfg.Models["chat"].Provider].APIKey != "test-key" ||
+		cfg.Providers[cfg.Models["guard"].Provider].BaseURL != "http://localhost:11434/v1" ||
+		cfg.Models["gomory"].Model != "memory-model" {
+		t.Fatal("模型用途与提供商映射错误")
+	}
+}
+
+func TestInvalidModelBindings(t *testing.T) {
+	local := ProviderConfig{Type: "openai-compatible", BaseURL: "http://localhost:11434/v1"}
+	chat := ModelConfig{Provider: "local", Model: "test"}
+	for _, tc := range []struct {
+		name     string
+		provider ProviderConfig
+		models   map[string]ModelConfig
+	}{
+		{"缺少聊天模型", local, map[string]ModelConfig{"vision": chat}},
+		{"缺少提供商类型", ProviderConfig{}, map[string]ModelConfig{"chat": chat}},
+		{"缺少兼容接口地址", ProviderConfig{Type: "openai-compatible"}, map[string]ModelConfig{"chat": chat}},
+		{"无效地址", ProviderConfig{Type: "openai-compatible", BaseURL: "file:///test"}, map[string]ModelConfig{"chat": chat}},
+		{"缺少密钥", ProviderConfig{Type: "openai"}, map[string]ModelConfig{"chat": chat}},
+		{"缺少模型名", local, map[string]ModelConfig{"chat": {Provider: "local"}}},
+		{"引用未知提供商", local, map[string]ModelConfig{"chat": chat, "guard": {Provider: "missing", Model: "test"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{Providers: map[string]ProviderConfig{"local": tc.provider}, Models: tc.models}
+			if cfg.validateModels() == nil {
+				t.Fatal("未拒绝无效模型配置")
+			}
+		})
 	}
 }

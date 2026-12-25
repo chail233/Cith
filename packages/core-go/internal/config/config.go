@@ -51,16 +51,9 @@ type Config struct {
 	Owner         []string          `json:"owner"`
 	Members       map[string]string `json:"members"`
 
-	LLMAPIURL       string `json:"llmApiUrl"`
-	LLMVisionAPIURL string `json:"llmVisionApiUrl"`
-	AIAPIKey        string `json:"aiApiKey"`
-	VisionAPIKey    string `json:"visionApiKey"`
-	ChatModel       string `json:"chatModel"`
-	VisionModel     string `json:"visionModel"`
-	LLMTimeout      int    `json:"llmTimeout"`
-	GuardAPIURL     string `json:"guardApiUrl"`
-	GuardAPIKey     string `json:"guardApiKey"`
-	GuardModel      string `json:"guardModel"`
+	Providers  map[string]ProviderConfig `json:"providers"`
+	Models     map[string]ModelConfig    `json:"models"`
+	LLMTimeout int                       `json:"llmTimeout"`
 
 	ProactiveChatLimit         int  `json:"proactiveChatLimit"`
 	EnableProactiveChat        bool `json:"enableProactiveChat"`
@@ -72,13 +65,23 @@ type Config struct {
 	EnableSessionSnapshot      bool `json:"enableSessionSnapshot"`
 	NotesMaxCount              int  `json:"notesMaxCount"`
 
-	EnableLongTermMemory bool   `json:"enableLongTermMemory"`
-	GomoryAPIURL         string `json:"gomoryApiUrl"`
-	GomoryAPIKey         string `json:"gomoryApiKey"`
-	GomoryModel          string `json:"gomoryModel"`
+	EnableLongTermMemory bool `json:"enableLongTermMemory"`
 
 	ShellGate  string            `json:"shellGate"`
 	MCPServers []MCPServerConfig `json:"mcpServers"`
+}
+
+// ProviderConfig 描述一套可供多个模型共用的连接配置。
+type ProviderConfig struct {
+	Type    string `json:"type"`
+	BaseURL string `json:"baseUrl,omitempty"`
+	APIKey  string `json:"apiKey,omitempty"`
+}
+
+// ModelConfig 按用途（chat、vision、guard、gomory 等）引用提供商和模型。
+type ModelConfig struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
 }
 
 type WebConfig struct {
@@ -165,12 +168,8 @@ func (cfg *Config) validate() error {
 	if !slices.ContainsFunc(cfg.Owner, configured) {
 		return fmt.Errorf("owner 至少需要一个有效的管理员 ID")
 	}
-	endpoint, err := url.Parse(cfg.LLMAPIURL)
-	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
-		return fmt.Errorf("llmApiUrl 必须是有效的 HTTP 或 HTTPS 地址")
-	}
-	if !configured(cfg.AIAPIKey) || !configured(cfg.ChatModel) {
-		return fmt.Errorf("请填写有效的 aiApiKey 和 chatModel")
+	if err := cfg.validateModels(); err != nil {
+		return err
 	}
 	if cfg.TargetGroupID == nil || cfg.TargetUserID == nil {
 		return fmt.Errorf("targetGroupId 和 targetUserId 必须是数组，不能为 null")
@@ -198,6 +197,47 @@ func (cfg *Config) validate() error {
 	}
 	if cfg.ShellGate != "guard" && cfg.ShellGate != "open" {
 		return fmt.Errorf("shellGate 仅支持 guard 或 open")
+	}
+	return nil
+}
+
+func (cfg *Config) validateModels() error {
+	if _, ok := cfg.Models["chat"]; !ok {
+		return fmt.Errorf("请配置 models.chat")
+	}
+	for name, provider := range cfg.Providers {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("providers 中的提供商名称不能为空")
+		}
+		if !configured(provider.Type) {
+			return fmt.Errorf("请填写 providers.%s.type", name)
+		}
+		if provider.Type == "openai-compatible" && provider.BaseURL == "" {
+			return fmt.Errorf("请填写 providers.%s.baseUrl", name)
+		}
+		if provider.BaseURL != "" {
+			endpoint, err := url.Parse(provider.BaseURL)
+			if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+				return fmt.Errorf("providers.%s.baseUrl 必须是有效的 HTTP 或 HTTPS 地址", name)
+			}
+		}
+		switch provider.Type {
+		case "openai", "anthropic", "google", "openrouter":
+			if !configured(provider.APIKey) {
+				return fmt.Errorf("请填写 providers.%s.apiKey", name)
+			}
+		}
+	}
+	for role, model := range cfg.Models {
+		if strings.TrimSpace(role) == "" {
+			return fmt.Errorf("models 中的模型用途不能为空")
+		}
+		if _, ok := cfg.Providers[model.Provider]; !ok {
+			return fmt.Errorf("models.%s.provider 引用了未配置的提供商 %q", role, model.Provider)
+		}
+		if !configured(model.Model) {
+			return fmt.Errorf("请填写 models.%s.model", role)
+		}
 	}
 	return nil
 }
