@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
@@ -22,7 +23,8 @@ const path = "/onebot/v11/ws"
 type Server struct {
 	wsPort   int
 	pipeline adapter.Pipeline
-	conn     *websocket.Conn
+	occupied atomic.Bool
+	conn     atomic.Pointer[websocket.Conn]
 }
 
 func NewServer(cfg *config.Config, pipeline adapter.Pipeline) *Server {
@@ -47,7 +49,8 @@ func (server *Server) Capabilities() []adapter.ReplySegment {
 }
 
 func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSegment) error {
-	if server.conn == nil {
+	conn := server.conn.Load()
+	if conn == nil {
 		return fmt.Errorf("OneBot 未连接")
 	}
 	params := map[string]any{"message": message}
@@ -61,21 +64,26 @@ func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSe
 	default:
 		return fmt.Errorf("未知的 OneBot 会话类型 %q", space.From)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return wsjson.Write(ctx, server.conn, map[string]any{"action": "send_msg", "params": params})
+	return wsjson.Write(ctx, conn, map[string]any{"action": "send_msg", "params": params})
 }
 
 func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
+	if !server.occupied.CompareAndSwap(false, true) {
+		http.Error(w, "该 OneBot 适配器已有客户端连接", http.StatusConflict)
+		return
+	}
+	defer server.occupied.Store(false)
+
 	connection, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		slog.Warn("OneBot 连接握手失败", "错误", err)
 		return
 	}
 	defer connection.CloseNow()
-	// 异步回复跟随收到消息的连接，避免被后续连接覆盖。
-	client := *server
-	client.conn = connection
+	server.conn.Store(connection)
+	defer server.conn.Store(nil)
 	ctx := r.Context()
 	slog.Info("OneBot 客户端已连接")
 
@@ -93,7 +101,7 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 		if typ != websocket.MessageText {
 			continue
 		}
-		if err := client.handleMessage(data); err != nil {
+		if err := server.handleMessage(data); err != nil {
 			slog.Warn("处理 OneBot 消息err:", "错误", err)
 		}
 	}

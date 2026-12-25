@@ -22,32 +22,24 @@ func TestHelpReply(t *testing.T) {
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	dial := func() *websocket.Conn {
-		t.Helper()
-		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return conn
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	private := dial()
-	defer private.CloseNow()
-	group := dial()
-	defer group.CloseNow()
+	defer conn.CloseNow()
 
 	for _, tc := range []struct {
-		conn                           *websocket.Conn
 		input, kind, user, group, want string
 	}{
-		{private, `{"post_type":"message","message_type":"private","user_id":42,"message":"#help"}`, "private", "42", "", "#help"},
-		{group, `{"post_type":"message","message_type":"group","user_id":42,"group_id":123,"message":[
+		{`{"post_type":"message","message_type":"private","user_id":42,"message":"#help"}`, "private", "42", "", "#help"},
+		{`{"post_type":"message","message_type":"group","user_id":42,"group_id":123,"message":[
 			{"type":"at","data":{"qq":"1234"}},
 			{"type":"text","data":{"text":"  #he"}},
 			{"type":"text","data":{"text":"lp "}}
 		]}`, "group", "", "123", "#help"},
-		{private, `{"post_type":"message","message_type":"private","user_id":42,"message":"#"}`, "private", "42", "", "指令格式无效"},
+		{`{"post_type":"message","message_type":"private","user_id":42,"message":"#"}`, "private", "42", "", "指令格式无效"},
 	} {
-		if err := tc.conn.Write(ctx, websocket.MessageText, []byte(tc.input)); err != nil {
+		if err := conn.Write(ctx, websocket.MessageText, []byte(tc.input)); err != nil {
 			t.Fatal(err)
 		}
 		var reply struct {
@@ -59,7 +51,7 @@ func TestHelpReply(t *testing.T) {
 				Message []adapter.MessageSegment `json:"message"`
 			} `json:"params"`
 		}
-		if err := wsjson.Read(ctx, tc.conn, &reply); err != nil {
+		if err := wsjson.Read(ctx, conn, &reply); err != nil {
 			t.Fatal(err)
 		}
 		p := reply.Params
@@ -72,5 +64,68 @@ func TestHelpReply(t *testing.T) {
 		if text, _ := p.Message[0].Data["text"].(string); !strings.Contains(text, tc.want) {
 			t.Fatalf("回复 %q 缺少 %q", text, tc.want)
 		}
+	}
+}
+
+func TestSingleClientPerAdapter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	newEndpoint := func(server *Server) (string, <-chan struct{}) {
+		done := make(chan struct{}, 4)
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server.handleWs(w, r)
+			done <- struct{}{}
+		}))
+		t.Cleanup(s.Close)
+		return "ws" + strings.TrimPrefix(s.URL, "http") + path, done
+	}
+	connect := func(url string) *websocket.Conn {
+		t.Helper()
+		conn, _, err := websocket.Dial(ctx, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.CloseNow() })
+		return conn
+	}
+	cfg := &config.Config{}
+	server := NewServer(cfg, pipeline.NewPipeline(cfg))
+	url, done := newEndpoint(server)
+	other, _ := newEndpoint(&Server{})
+	first := connect(url)
+	connect(other)
+	second, resp, err := websocket.Dial(ctx, url, nil)
+	if err == nil {
+		second.CloseNow()
+		t.Fatal("同一适配器接受了第二个客户端")
+	}
+	if resp == nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("重复连接应返回 HTTP 409，实际错误为 %v", err)
+	}
+	first.CloseRead(ctx)
+	if err := first.Ping(ctx); err != nil {
+		t.Fatalf("原连接不可用: %v", err)
+	}
+	if err := first.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatal(err)
+	}
+	// 等待拒绝握手和原连接的处理函数都退出，再发起重连。
+	for range 2 {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	if server.conn.Load() != nil {
+		t.Fatal("断开后仍保留旧连接")
+	}
+	reconnected := connect(url)
+	if err := reconnected.Write(ctx, websocket.MessageText, []byte(`{"post_type":"message","message_type":"private","user_id":42,"message":"#help"}`)); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct{ Action string }
+	if err := wsjson.Read(ctx, reconnected, &reply); err != nil || reply.Action != "send_msg" {
+		t.Fatalf("重连后未收到回复: %v %v", reply, err)
 	}
 }
