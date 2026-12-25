@@ -7,12 +7,12 @@ import (
 
 type Pipeline struct {
 	cfg      *config.Config
-	handlers []func(*Context)
+	handlers []func(*Context, *config.Config)
 }
 
 func NewPipeline(cfg *config.Config) Pipeline {
 	pipeline := Pipeline{cfg: cfg}
-	pipeline.handlers = []func(*Context){
+	pipeline.handlers = []func(*Context, *config.Config){
 		handleCommand,
 		handleChat,
 	}
@@ -25,7 +25,7 @@ func (p Pipeline) Run(event adapter.NormalEvent) {
 		return
 	}
 	for _, handle := range p.handlers {
-		handle(&ctx)
+		handle(&ctx, p.cfg)
 		if ctx.Handled {
 			break
 		}
