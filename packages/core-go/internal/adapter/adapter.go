@@ -2,6 +2,8 @@ package adapter
 
 type Adapter interface {
 	Start() error
+	Capabilities() []ReplySegment
+	SendReply(space Space, message []MessageSegment) error
 }
 
 type Pipeline interface {
@@ -18,9 +20,10 @@ type NormalEvent struct {
 	NickName  string
 }
 
+// MessageSegment 回复方法需要的消息段参数,ReplySegment是给模型看的，这个是我们要用的
 type MessageSegment struct {
-	Type string
-	Data map[string]any
+	Type string         `json:"type"`
+	Data map[string]any `json:"data"`
 }
 
 // ReplySegment 描述当前通道支持发送的一种消息段。

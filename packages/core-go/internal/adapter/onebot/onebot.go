@@ -2,16 +2,19 @@ package onebot
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 const path = "/onebot/v11/ws"
@@ -19,6 +22,7 @@ const path = "/onebot/v11/ws"
 type Server struct {
 	wsPort   int
 	pipeline adapter.Pipeline
+	conn     *websocket.Conn
 }
 
 func NewServer(cfg *config.Config, pipeline adapter.Pipeline) *Server {
@@ -35,6 +39,33 @@ func (server *Server) Start() error {
 	return http.ListenAndServe(":"+strconv.Itoa(server.wsPort), mux)
 }
 
+func (server *Server) Capabilities() []adapter.ReplySegment {
+	return []adapter.ReplySegment{
+		adapter.TextCap(),
+		adapter.FileCap(),
+	}
+}
+
+func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSegment) error {
+	if server.conn == nil {
+		return fmt.Errorf("OneBot 未连接")
+	}
+	params := map[string]any{"message": message}
+	switch space.From {
+	case "user":
+		params["message_type"] = "private"
+		params["user_id"] = space.ID
+	case "group":
+		params["message_type"] = "group"
+		params["group_id"] = space.ID
+	default:
+		return fmt.Errorf("未知的 OneBot 会话类型 %q", space.From)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return wsjson.Write(ctx, server.conn, map[string]any{"action": "send_msg", "params": params})
+}
+
 func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 	connection, err := websocket.Accept(w, r, nil)
 	if err != nil {
@@ -42,6 +73,9 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer connection.CloseNow()
+	// 异步回复跟随收到消息的连接，避免被后续连接覆盖。
+	client := *server
+	client.conn = connection
 	ctx := r.Context()
 	slog.Info("OneBot 客户端已连接")
 
@@ -59,7 +93,7 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 		if typ != websocket.MessageText {
 			continue
 		}
-		if err := server.handleMessage(data); err != nil {
+		if err := client.handleMessage(data); err != nil {
 			slog.Warn("处理 OneBot 消息err:", "错误", err)
 		}
 	}
