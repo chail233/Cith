@@ -6,9 +6,9 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
-func handleChat(ctx *Context, cfg *config.Config) {
+func handleChat(ctx *Context) {
 	thisSession := session.GlobalSessionManager.GetSession(ctx.Space)
-	if !isSelfMentioned(ctx.Message) && thisSession.MsgCountWithoutReply < cfg.ProactiveChatLimit {
+	if !isSelfMentioned(ctx.Message) && thisSession.MsgCountWithoutReply < config.Get().ProactiveChatLimit {
 		return
 	}
 

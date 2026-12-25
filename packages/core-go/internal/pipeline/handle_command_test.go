@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
-	"github.com/chail233/Cith/packages/core-go/internal/config"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -37,7 +36,7 @@ func TestCommandFallthrough(t *testing.T) {
 		{{Type: "text", Data: map[string]any{"text": 42}}},
 	} {
 		ctx := Context{NormalEvent: adapter.NormalEvent{Message: message}}
-		handleCommand(&ctx, &config.Config{})
+		handleCommand(&ctx)
 		if ctx.Handled {
 			t.Errorf("消息应继续分发: %v", message)
 		}

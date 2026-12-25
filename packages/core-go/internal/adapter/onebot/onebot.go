@@ -21,24 +21,24 @@ import (
 const path = "/onebot/v11/ws"
 
 type Server struct {
-	wsPort   int
 	pipeline adapter.Pipeline
 	occupied atomic.Bool
 	conn     atomic.Pointer[websocket.Conn]
 }
 
-func NewServer(cfg *config.Config, pipeline adapter.Pipeline) *Server {
-	server := &Server{}
-	server.wsPort = cfg.OnebotPort
-	server.pipeline = pipeline
-	return server
+func NewServer(pipeline adapter.Pipeline) *Server {
+	return &Server{pipeline: pipeline}
 }
 
 func (server *Server) Start() error {
+	cfg := config.Get()
+	if cfg == nil {
+		return fmt.Errorf("尚未加载 OneBot 配置")
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc(path, server.handleWs)
-	slog.Info("正在启动 OneBot 服务", "端口", server.wsPort)
-	return http.ListenAndServe(":"+strconv.Itoa(server.wsPort), mux)
+	slog.Info("正在启动 OneBot 服务", "端口", cfg.OnebotPort)
+	return http.ListenAndServe(":"+strconv.Itoa(cfg.OnebotPort), mux)
 }
 
 func (server *Server) Capabilities() []adapter.ReplySegment {

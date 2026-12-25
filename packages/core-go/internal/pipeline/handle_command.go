@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
-	"github.com/chail233/Cith/packages/core-go/internal/config"
 )
 
 type command struct {
@@ -14,7 +13,7 @@ type command struct {
 	needAdmin   bool
 	description string
 	params      []param
-	handle      func(ctx *Context, args []string, config *config.Config) string
+	handle      func(ctx *Context, args []string) string
 }
 
 type param struct {
@@ -52,7 +51,7 @@ func parseCommand(text string) (name string, args []string, hasPrefix bool) {
 	return parts[0], parts[1:], true
 }
 
-func handleCommand(ctx *Context, cfg *config.Config) {
+func handleCommand(ctx *Context) {
 	name, args, hasPrefix := parseCommand(extractText(ctx.Message))
 	if !hasPrefix {
 		return
@@ -70,7 +69,7 @@ func handleCommand(ctx *Context, cfg *config.Config) {
 			replyCommand(ctx, "无权限，该指令仅管理员可用")
 			return
 		}
-		replyCommand(ctx, cmd.handle(ctx, args, cfg))
+		replyCommand(ctx, cmd.handle(ctx, args))
 		return
 	}
 	// 未注册的指令交给后续处理器。
@@ -87,7 +86,7 @@ func replyCommand(ctx *Context, text string) {
 	}
 }
 
-func handleHelp(ctx *Context, _ []string, _ *config.Config) string {
+func handleHelp(ctx *Context, _ []string) string {
 	var lines []string
 	for _, cmd := range commandList() {
 		if cmd.needAdmin && !ctx.IsAdmin {

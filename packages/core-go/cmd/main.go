@@ -13,13 +13,11 @@ func main() {
 	configPath := flag.String("config", "", "配置文件路径，默认使用当前目录的 config.json")
 	flag.Parse()
 
-	cfg := config.LoadConfig(*configPath)
-	if cfg == nil {
+	if config.LoadConfig(*configPath) == nil {
 		os.Exit(1)
 	}
 
-	pipe := pipeline.NewPipeline(cfg)
-
-	onebotAdapter := onebot.NewServer(cfg, pipe)
+	pipe := pipeline.NewPipeline()
+	onebotAdapter := onebot.NewServer(pipe)
 	_ = onebotAdapter.Start()
 }

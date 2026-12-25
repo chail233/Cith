@@ -37,12 +37,19 @@ func TestLoadConfig(t *testing.T) {
 		cfg.ToolTimeout != 0 || cfg.Web.Port != 9000 || cfg.Web.Path != "/api/v1/ws" {
 		t.Fatal("指定路径、配置覆盖或默认值错误")
 	}
-	if cfg := LoadConfig(""); cfg == nil || cfg.Owner[0] != "9007199254740993" {
+	if Get() != cfg {
+		t.Fatal("加载成功后未发布配置")
+	}
+	reloaded := LoadConfig("")
+	if reloaded == nil || reloaded.Owner[0] != "9007199254740993" {
 		t.Fatal("工作目录默认路径或字符串 ID 解析错误")
 	}
+	if Get() != reloaded || cfg.Owner[0] != "alice" {
+		t.Fatal("重新加载应替换配置并保留旧快照的内容")
+	}
 	path := filepath.Join(t.TempDir(), "invalid.json")
-	if LoadConfig(path) != nil {
-		t.Fatal("指定文件缺失时不应回退到其他文件")
+	if LoadConfig(path) != nil || Get() != reloaded {
+		t.Fatal("指定文件缺失时应加载失败并保留当前配置")
 	}
 	for _, data := range []string{
 		`{`, `null`, base + `"owner":1}`, base + `"owner":"alice"}`, base + `"owner":["alice",42]}`,
@@ -55,6 +62,9 @@ func TestLoadConfig(t *testing.T) {
 		write(path, data)
 		if LoadConfig(path) != nil {
 			t.Errorf("未拒绝无效配置 %s", data)
+		}
+		if Get() != reloaded {
+			t.Fatal("无效配置不应替换当前配置")
 		}
 		got, err := os.ReadFile(path)
 		if err != nil || string(got) != data {

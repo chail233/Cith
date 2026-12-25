@@ -1,4 +1,4 @@
-package Agent
+package agent
 
 import (
 	"context"
@@ -18,7 +18,8 @@ import (
 	"github.com/charmbracelet/openai-go/option"
 )
 
-func NewAgent(ctx *pipeline.Context, cfg *config.Config) (fantasy.Agent, error) {
+func NewAgent(ctx *pipeline.Context) (fantasy.Agent, error) {
+	cfg := config.Get()
 	if cfg == nil {
 		return nil, fmt.Errorf("缺少 Agent 配置")
 	}
@@ -50,24 +51,24 @@ func NewAgent(ctx *pipeline.Context, cfg *config.Config) (fantasy.Agent, error) 
 	), nil
 }
 
-func newProvider(cfg config.ProviderConfig, client *http.Client) (fantasy.Provider, error) {
-	switch cfg.Type {
+func newProvider(settings config.ProviderConfig, client *http.Client) (fantasy.Provider, error) {
+	switch settings.Type {
 	case "openai":
 		return openai.New(
-			openai.WithAPIKey(cfg.APIKey),
-			openai.WithBaseURL(cfg.BaseURL),
+			openai.WithAPIKey(settings.APIKey),
+			openai.WithBaseURL(settings.BaseURL),
 			openai.WithHTTPClient(client),
 		)
 	case "openai-compatible":
-		if cfg.BaseURL == "" {
+		if settings.BaseURL == "" {
 			return nil, fmt.Errorf("OpenAI 兼容接口需要配置 baseUrl")
 		}
 		opts := []openaicompat.Option{
-			openaicompat.WithBaseURL(cfg.BaseURL),
+			openaicompat.WithBaseURL(settings.BaseURL),
 			openaicompat.WithHTTPClient(client),
 		}
-		if cfg.APIKey != "" {
-			opts = append(opts, openaicompat.WithAPIKey(cfg.APIKey))
+		if settings.APIKey != "" {
+			opts = append(opts, openaicompat.WithAPIKey(settings.APIKey))
 		} else {
 			// 无密钥的兼容服务不能继承 SDK 从环境变量读取的 OpenAI 凭证。
 			opts = append(opts, openaicompat.WithSDKOptions(option.WithHeaderDel("Authorization")))
@@ -75,22 +76,22 @@ func newProvider(cfg config.ProviderConfig, client *http.Client) (fantasy.Provid
 		return openaicompat.New(opts...)
 	case "anthropic":
 		return anthropic.New(
-			anthropic.WithAPIKey(cfg.APIKey),
-			anthropic.WithBaseURL(cfg.BaseURL),
+			anthropic.WithAPIKey(settings.APIKey),
+			anthropic.WithBaseURL(settings.BaseURL),
 			anthropic.WithHTTPClient(client),
 		)
 	case "google":
 		return google.New(
-			google.WithGeminiAPIKey(cfg.APIKey),
-			google.WithBaseURL(cfg.BaseURL),
+			google.WithGeminiAPIKey(settings.APIKey),
+			google.WithBaseURL(settings.BaseURL),
 			google.WithHTTPClient(client),
 		)
 	case "openrouter":
-		if cfg.BaseURL != "" && strings.TrimRight(cfg.BaseURL, "/") != openrouter.DefaultURL {
+		if settings.BaseURL != "" && strings.TrimRight(settings.BaseURL, "/") != openrouter.DefaultURL {
 			return nil, fmt.Errorf("OpenRouter 不支持自定义 baseUrl，请使用 openai-compatible")
 		}
-		return openrouter.New(openrouter.WithAPIKey(cfg.APIKey), openrouter.WithHTTPClient(client))
+		return openrouter.New(openrouter.WithAPIKey(settings.APIKey), openrouter.WithHTTPClient(client))
 	default:
-		return nil, fmt.Errorf("不支持的提供商类型 %q", cfg.Type)
+		return nil, fmt.Errorf("不支持的提供商类型 %q", settings.Type)
 	}
 }

@@ -1,22 +1,15 @@
 package pipeline
 
-import (
-	"github.com/chail233/Cith/packages/core-go/internal/adapter"
-	"github.com/chail233/Cith/packages/core-go/internal/config"
-)
+import "github.com/chail233/Cith/packages/core-go/internal/adapter"
 
 type Pipeline struct {
-	cfg      *config.Config
-	handlers []func(*Context, *config.Config)
+	handlers []func(*Context)
 }
 
-func NewPipeline(cfg *config.Config) Pipeline {
-	pipeline := Pipeline{cfg: cfg}
-	pipeline.handlers = []func(*Context, *config.Config){
-		handleCommand,
-		handleChat,
+func NewPipeline() Pipeline {
+	return Pipeline{
+		handlers: []func(*Context){handleCommand, handleChat},
 	}
-	return pipeline
 }
 
 func (p Pipeline) Run(event adapter.NormalEvent) {
@@ -25,7 +18,7 @@ func (p Pipeline) Run(event adapter.NormalEvent) {
 		return
 	}
 	for _, handle := range p.handlers {
-		handle(&ctx, p.cfg)
+		handle(&ctx)
 		if ctx.Handled {
 			break
 		}

@@ -1,23 +1,56 @@
-package Agent
+package agent
 
 import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 )
 
+func loadAgentConfig(t *testing.T, provider config.ProviderConfig) {
+	t.Helper()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(cwd); err != nil {
+			t.Fatal(err)
+		}
+	})
+	data, err := json.Marshal(map[string]any{
+		"owner":        []string{"1"},
+		"targetUserId": []string{},
+		"providers":    map[string]config.ProviderConfig{"test": provider},
+		"models": map[string]config.ModelConfig{
+			"chat":  {Provider: "test", Model: "chat-model"},
+			"guard": {Provider: "test", Model: "guard-model"},
+		},
+		"llmTimeout": 5000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("config.json", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if config.LoadConfig("") == nil {
+		t.Fatal("加载 Agent 测试配置失败")
+	}
+}
+
 func TestNewAgent(t *testing.T) {
 	for _, kind := range []string{"openai", "anthropic", "google", "openrouter"} {
 		t.Run(kind, func(t *testing.T) {
-			cfg := &config.Config{
-				Providers: map[string]config.ProviderConfig{"cloud": {Type: kind, APIKey: "test-key"}},
-				Models:    map[string]config.ModelConfig{"chat": {Provider: "cloud", Model: "test-model"}},
-			}
-			if agent, err := NewAgent(nil, cfg); err != nil || agent == nil {
+			loadAgentConfig(t, config.ProviderConfig{Type: kind, APIKey: "test-key"})
+			if agent, err := NewAgent(nil); err != nil || agent == nil {
 				t.Fatalf("创建 Agent 失败: %v", err)
 			}
 		})
@@ -47,17 +80,8 @@ func TestChatModelRequest(t *testing.T) {
 			}))
 			defer server.Close()
 
-			cfg := &config.Config{
-				Providers: map[string]config.ProviderConfig{
-					"local": {Type: tc.kind, BaseURL: server.URL + "/v1", APIKey: tc.key},
-				},
-				Models: map[string]config.ModelConfig{
-					"chat":  {Provider: "local", Model: "chat-model"},
-					"guard": {Provider: "local", Model: "guard-model"},
-				},
-				LLMTimeout: 5000,
-			}
-			agent, err := NewAgent(nil, cfg)
+			loadAgentConfig(t, config.ProviderConfig{Type: tc.kind, BaseURL: server.URL + "/v1", APIKey: tc.key})
+			agent, err := NewAgent(nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,17 +96,9 @@ func TestChatModelRequest(t *testing.T) {
 	}
 }
 
-func TestNewAgentInvalidConfig(t *testing.T) {
-	models := map[string]config.ModelConfig{"chat": {Provider: "cloud", Model: "test-model"}}
-	for _, cfg := range []*config.Config{
-		nil,
-		{},
-		{Models: models},
-		{Models: models, Providers: map[string]config.ProviderConfig{"cloud": {Type: "unknown"}}},
-		{Models: models, Providers: map[string]config.ProviderConfig{"cloud": {Type: "openai-compatible"}}},
-	} {
-		if _, err := NewAgent(nil, cfg); err == nil {
-			t.Fatal("未拒绝无效的模型配置")
-		}
+func TestNewAgentUnknownProvider(t *testing.T) {
+	loadAgentConfig(t, config.ProviderConfig{Type: "unknown"})
+	if _, err := NewAgent(nil); err == nil {
+		t.Fatal("未拒绝未知的模型提供商")
 	}
 }

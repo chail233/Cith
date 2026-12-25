@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 )
 
 type Context struct {
@@ -15,6 +16,10 @@ type Context struct {
 }
 
 func (p Pipeline) buildContext(event adapter.NormalEvent) Context {
+	cfg := config.Get()
+	if cfg == nil {
+		return Context{NormalEvent: event}
+	}
 	for i := range event.Message {
 		seg := &event.Message[i]
 		if seg.Type != "mention" {
@@ -27,20 +32,20 @@ func (p Pipeline) buildContext(event adapter.NormalEvent) Context {
 			seg.Data = make(map[string]any)
 		}
 		id, _ := seg.Data["id"].(string)
-		seg.Data["name"] = resolveName(id, p.cfg.Members, "")
+		seg.Data["name"] = resolveName(id, cfg.Members, "")
 	}
 
 	ctx := Context{
 		NormalEvent: event,
-		SenderName:  resolveName(event.UserID, p.cfg.Members, event.NickName),
-		IsAdmin:     slices.Contains(p.cfg.Owner, event.UserID),
+		SenderName:  resolveName(event.UserID, cfg.Members, event.NickName),
+		IsAdmin:     slices.Contains(cfg.Owner, event.UserID),
 	}
 
 	switch event.Space.From {
 	case "user":
-		ctx.IsTarget = len(p.cfg.TargetUserID) == 0 || slices.Contains(p.cfg.TargetUserID, event.Space.ID)
+		ctx.IsTarget = len(cfg.TargetUserID) == 0 || slices.Contains(cfg.TargetUserID, event.Space.ID)
 	case "group":
-		ctx.IsTarget = len(p.cfg.TargetGroupID) == 0 || slices.Contains(p.cfg.TargetGroupID, event.Space.ID)
+		ctx.IsTarget = len(cfg.TargetGroupID) == 0 || slices.Contains(cfg.TargetGroupID, event.Space.ID)
 	}
 	return ctx
 }

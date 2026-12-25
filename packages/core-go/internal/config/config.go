@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -103,6 +104,14 @@ type MCPServerConfig struct {
 	Disabled    bool              `json:"disabled"`
 }
 
+var current atomic.Pointer[Config]
+
+// Get 返回当前只读配置，首次加载成功前返回 nil。不要修改其中的 map 或切片。
+func Get() *Config {
+	return current.Load()
+}
+
+// LoadConfig 校验成功后原子替换配置，失败时返回 nil 并保留原配置。
 func LoadConfig(path string) *Config {
 	if path == "" {
 		path = defaultConfigPath
@@ -156,6 +165,7 @@ func LoadConfig(path string) *Config {
 	if !configured(cfg.Web.Token) || len(cfg.Web.Token) < 8 {
 		slog.Warn("面板令牌 web.token 未配置或过短")
 	}
+	current.Store(cfg)
 	return cfg
 }
 

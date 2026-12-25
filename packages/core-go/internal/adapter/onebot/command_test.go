@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +17,25 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "config.json")
+	const data = `{
+		"owner":["1"], "targetUserId":[], "targetGroupId":["123"],
+		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
+		"models":{"chat":{"provider":"local","model":"test"}}
+	}`
+	if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if config.LoadConfig(file) == nil {
+		t.Fatal("加载 OneBot 测试配置失败")
+	}
+	return NewServer(pipeline.NewPipeline())
+}
+
 func TestHelpReply(t *testing.T) {
-	cfg := &config.Config{TargetGroupID: []string{"123"}}
-	server := NewServer(cfg, pipeline.NewPipeline(cfg))
+	server := newTestServer(t)
 	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -88,8 +106,7 @@ func TestSingleClientPerAdapter(t *testing.T) {
 		t.Cleanup(func() { conn.CloseNow() })
 		return conn
 	}
-	cfg := &config.Config{}
-	server := NewServer(cfg, pipeline.NewPipeline(cfg))
+	server := newTestServer(t)
 	url, done := newEndpoint(server)
 	other, _ := newEndpoint(&Server{})
 	first := connect(url)
