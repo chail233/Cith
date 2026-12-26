@@ -14,11 +14,10 @@ import (
 	"charm.land/fantasy/providers/openaicompat"
 	"charm.land/fantasy/providers/openrouter"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
-	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
 	"github.com/charmbracelet/openai-go/option"
 )
 
-func NewAgent(ctx *pipeline.Context) (fantasy.Agent, error) {
+func NewAgent() (fantasy.Agent, error) {
 	cfg := config.Get()
 	if cfg == nil {
 		return nil, fmt.Errorf("缺少 Agent 配置")
@@ -47,7 +46,6 @@ func NewAgent(ctx *pipeline.Context) (fantasy.Agent, error) {
 	}
 	return fantasy.NewAgent(model,
 		fantasy.WithSystemPrompt(prompt),
-		fantasy.WithTools(),
 	), nil
 }
 

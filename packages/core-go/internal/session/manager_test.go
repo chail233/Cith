@@ -20,7 +20,10 @@ func TestGetSessionIsolation(t *testing.T) {
 		{Channel: "desktop", From: "user", ID: "42#a"},
 	} {
 		s := manager.GetSession(space)
-		if s.space != space || s.ID == "" || seen[s.ID] {
+		if s.Agent != nil {
+			t.Fatal("创建会话时不应提前创建 Agent")
+		}
+		if s.Space != space || s.ID == "" || seen[s.ID] {
 			t.Fatalf("会话空间或 ID 冲突: %+v, %q", space, s.ID)
 		}
 		seen[s.ID] = true

@@ -1,8 +1,10 @@
 package adapter
 
+import "charm.land/fantasy"
+
 type Adapter interface {
 	Start() error
-	Capabilities() []ReplySegment
+	Capabilities() fantasy.ToolInfo
 	SendReply(space Space, message []MessageSegment) error
 }
 
@@ -24,13 +26,6 @@ type NormalEvent struct {
 type MessageSegment struct {
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
-}
-
-// ReplySegment 描述当前通道支持发送的一种消息段,给模型看的
-type ReplySegment struct {
-	Type        string         `json:"type"`        // 消息段类型
-	Description string         `json:"description"` // 给模型看的用途说明
-	Data        map[string]any `json:"data"`        // 消息段 data 字段的 JSON Schema
 }
 
 type Space struct {

@@ -50,7 +50,7 @@ func TestNewAgent(t *testing.T) {
 	for _, kind := range []string{"openai", "anthropic", "google", "openrouter"} {
 		t.Run(kind, func(t *testing.T) {
 			loadAgentConfig(t, config.ProviderConfig{Type: kind, APIKey: "test-key"})
-			if agent, err := NewAgent(nil); err != nil || agent == nil {
+			if agent, err := NewAgent(); err != nil || agent == nil {
 				t.Fatalf("创建 Agent 失败: %v", err)
 			}
 		})
@@ -81,7 +81,7 @@ func TestChatModelRequest(t *testing.T) {
 			defer server.Close()
 
 			loadAgentConfig(t, config.ProviderConfig{Type: tc.kind, BaseURL: server.URL + "/v1", APIKey: tc.key})
-			agent, err := NewAgent(nil)
+			agent, err := NewAgent()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestChatModelRequest(t *testing.T) {
 
 func TestNewAgentUnknownProvider(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "unknown"})
-	if _, err := NewAgent(nil); err == nil {
+	if _, err := NewAgent(); err == nil {
 		t.Fatal("未拒绝未知的模型提供商")
 	}
 }

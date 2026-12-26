@@ -7,9 +7,10 @@ import (
 	"charm.land/fantasy"
 )
 
-func Run(ctx context.Context, agent fantasy.Agent, messages []fantasy.Message) (*fantasy.AgentResult, error) {
+func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentResult, error) {
+	tools := buildTools(&turn)
 	return agent.Stream(ctx, fantasy.AgentStreamCall{
-		Messages: messages,
+		Messages: turn.Session.Messages,
 
 		// 重试与模型选择
 		OnRetry: func(err *fantasy.ProviderError, delay time.Duration) {
@@ -25,7 +26,9 @@ func Run(ctx context.Context, agent fantasy.Agent, messages []fantasy.Message) (
 		StopWhen: nil, // TODO: 自定义循环终止条件。
 		PrepareStep: func(ctx context.Context, opts fantasy.PrepareStepFunctionOptions) (context.Context, fantasy.PrepareStepResult, error) {
 			// TODO: 在模型请求前调整上下文和可用工具。
-			return ctx, fantasy.PrepareStepResult{}, nil
+			return ctx, fantasy.PrepareStepResult{
+				Tools: tools,
+			}, nil
 		},
 		RepairToolCall: nil, // TODO: 自定义工具调用修复，当前保留默认 JSON 修复。
 

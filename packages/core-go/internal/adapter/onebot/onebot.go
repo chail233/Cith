@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/coder/websocket"
@@ -41,11 +42,11 @@ func (server *Server) Start() error {
 	return http.ListenAndServe(":"+strconv.Itoa(cfg.OnebotPort), mux)
 }
 
-func (server *Server) Capabilities() []adapter.ReplySegment {
-	return []adapter.ReplySegment{
+func (server *Server) Capabilities() fantasy.ToolInfo {
+	return adapter.ReplyCapabilities(
 		adapter.TextCap(),
 		adapter.FileCap(),
-	}
+	)
 }
 
 func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSegment) error {

@@ -6,7 +6,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 )
 
-var GlobalSessionManager Manager = Manager{}
+var GlobalSessionManager Manager
 
 type Manager struct {
 	mu       sync.Mutex
