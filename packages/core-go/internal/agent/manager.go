@@ -40,13 +40,7 @@ func NewAgent() (fantasy.Agent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("创建聊天模型 %q 失败: %w", chat.Model, err)
 	}
-	prompt, err := buildSystemPrompt()
-	if err != nil {
-		return nil, fmt.Errorf("加载提示词出错: %w", err)
-	}
-	return fantasy.NewAgent(model,
-		fantasy.WithSystemPrompt(prompt),
-	), nil
+	return fantasy.NewAgent(model), nil
 }
 
 func newProvider(settings config.ProviderConfig, client *http.Client) (fantasy.Provider, error) {

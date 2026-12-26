@@ -8,10 +8,15 @@ import (
 )
 
 func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentResult, error) {
+	turn.Session.MsgCountWithoutReply.Store(0)
+	prompt, err := buildSystemPrompt()
+	if err != nil {
+		turn.Session.AbortRun()
+		return nil, err
+	}
 	tools := buildTools(&turn)
-	return agent.Stream(ctx, fantasy.AgentStreamCall{
-		Messages: turn.Session.Messages,
-
+	var needReply bool
+	call := fantasy.AgentStreamCall{
 		// 重试与模型选择
 		OnRetry: func(err *fantasy.ProviderError, delay time.Duration) {
 			// TODO: 记录重试原因和等待时间。
@@ -25,10 +30,15 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 		// 步骤控制
 		StopWhen: nil, // TODO: 自定义循环终止条件。
 		PrepareStep: func(ctx context.Context, opts fantasy.PrepareStepFunctionOptions) (context.Context, fantasy.PrepareStepResult, error) {
-			// TODO: 在模型请求前调整上下文和可用工具。
-			return ctx, fantasy.PrepareStepResult{
-				Tools: tools,
-			}, nil
+			step := fantasy.PrepareStepResult{Tools: tools}
+			if opts.StepNumber > 0 {
+				step.Messages, needReply = buildMessages(prompt, &turn)
+			}
+			if needReply {
+				choice := fantasy.SpecificToolChoice("send_message")
+				step.ToolChoice = &choice
+			}
+			return ctx, step, nil
 		},
 		RepairToolCall: nil, // TODO: 自定义工具调用修复，当前保留默认 JSON 修复。
 
@@ -45,7 +55,8 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 			return nil
 		},
 		OnStepFinish: func(step fantasy.StepResult) error {
-			// TODO: 保存本步消息并统计用量。
+			// 整步写入，保留工具调用与回执的配对顺序。
+			turn.Session.AppendMessage(step.Messages...)
 			return nil
 		},
 		OnFinish: func(result *fantasy.AgentResult) {
@@ -107,7 +118,9 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 			return nil
 		},
 		OnToolResult: func(result fantasy.ToolResultContent) error {
-			// TODO: 记录工具执行结果。
+			if result.ToolName == "send_message" && !result.ProviderExecuted && result.Result.GetType() != fantasy.ToolResultContentTypeError {
+				turn.Session.MarkReplied()
+			}
 			return nil
 		},
 		OnSource: func(source fantasy.SourceContent) error {
@@ -118,5 +131,24 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 			// TODO: 记录本次响应流的用量和结束原因。
 			return nil
 		},
-	})
+	}
+
+	var result *fantasy.AgentResult
+	for turn.Session.NextStream() {
+		call.Messages, needReply = buildMessages(prompt, &turn)
+		result, err = agent.Stream(ctx, call)
+		if err != nil {
+			turn.Session.AbortRun()
+			return result, err
+		}
+	}
+	return result, nil
+}
+
+func buildMessages(prompt string, t *Turn) ([]fantasy.Message, bool) {
+	messages, needReply := t.Session.PrepareMessages()
+	if prompt == "" {
+		return messages, needReply
+	}
+	return append([]fantasy.Message{fantasy.NewSystemMessage(prompt)}, messages...), needReply
 }

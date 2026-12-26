@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 )
@@ -21,7 +22,7 @@ func TestChatMessagePipeline(t *testing.T) {
 	server := &Server{pipeline: pipeline}
 	for _, input := range []string{
 		`{"message_type":"private","user_id":42,"message_id":"1","message":"你好"}`,
-		`{"message_type":"group","group_id":"123","user_id":42,"message_id":-2,
+		`{"message_type":"group","group_id":"123","user_id":42,"message_id":-2,"time":1700000000,
 		  "self_id":9007199254740993,"sender":{"nickname":"小明"},"message":[
 		    {"type":"at","data":{"qq":9007199254740993}},
 		    {"type":"text","data":{"text":"看看"}},
@@ -43,6 +44,25 @@ func TestChatMessagePipeline(t *testing.T) {
 		t.Fatalf("期望收到两条非空消息，实际收到 %d 条", len(events))
 	}
 	private, group := events[0], events[1]
+	for _, event := range events {
+		var payload struct {
+			Name      string
+			ID        string
+			Time      string
+			MessageID string
+			Message   []adapter.MessageSegment
+		}
+		if err := json.Unmarshal([]byte(event.MessageJSON), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.ID != event.UserID || payload.Name != event.NickName || payload.MessageID != event.MessageID ||
+			payload.Time == "" || len(payload.Message) != len(event.Message) || payload.Message[0].Type != event.Message[0].Type {
+			t.Fatalf("模型消息与归一化事件不一致: %s", event.MessageJSON)
+		}
+		if event.Space.From == "group" && payload.Time != time.Unix(1700000000, 0).Format(time.DateTime) {
+			t.Fatalf("群消息未使用事件时间: %s", payload.Time)
+		}
+	}
 	if private.Space != (adapter.Space{Channel: "onebot", From: "user", ID: "42"}) ||
 		len(private.Message) != 1 || private.Message[0].Data["text"] != "你好" {
 		t.Fatalf("私聊消息转换错误: %+v", private)

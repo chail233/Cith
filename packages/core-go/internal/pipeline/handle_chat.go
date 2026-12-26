@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
@@ -12,18 +13,17 @@ import (
 
 func handleChat(ctx *Context) {
 	thisSession := session.GlobalSessionManager.GetSession(ctx.Space)
-	if !isSelfMentioned(ctx.Message) && thisSession.MsgCountWithoutReply < config.Get().ProactiveChatLimit {
+	count := thisSession.MsgCountWithoutReply.Add(1)
+	msg := fantasy.NewUserMessage(ctx.MessageJSON)
+	needReply := isSelfMentioned(ctx.Message) || int(count) >= config.Get().ProactiveChatLimit
+	if !thisSession.ReceiveMessage(msg, needReply) {
 		return
 	}
-	// 同一会话只有一个处理器可以创建或运行 Agent。
-	if !thisSession.Running.CompareAndSwap(false, true) {
-		return
-	}
-	defer thisSession.Running.Store(false)
 
 	if thisSession.Agent == nil {
 		a, err := agent.NewAgent()
 		if err != nil {
+			thisSession.AbortRun()
 			slog.Error("创建 Agent 失败", "错误", err)
 			return
 		}

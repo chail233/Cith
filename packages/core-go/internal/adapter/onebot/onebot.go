@@ -159,15 +159,49 @@ func (server *Server) handleChatMessage(data []byte) error {
 	if nickname == "" {
 		nickname = "未知"
 	}
-	go server.pipeline.Run(adapter.NormalEvent{
+	normal := adapter.NormalEvent{
 		Adapter:   server,
 		MessageID: string(event.MessageID),
 		Message:   message,
 		Space:     space,
 		UserID:    string(event.UserID),
 		NickName:  nickname,
-	})
+	}
+	var members map[string]string
+	if cfg := config.Get(); cfg != nil {
+		members = cfg.Members
+	}
+	normal.MessageJSON, err = modelMessageJSON(normal, event.Time, members)
+	if err != nil {
+		return fmt.Errorf("序列化 OneBot 模型消息失败: %w", err)
+	}
+	go server.pipeline.Run(normal)
 	return nil
+}
+
+// 只向模型提供发言信息和归一化消息段，保留 OneBot 原始事件中的发送时间。
+func modelMessageJSON(event adapter.NormalEvent, timestamp int64, members map[string]string) (string, error) {
+	for _, seg := range event.Message {
+		if seg.Type == "mention" && seg.Data["name"] == "" {
+			id, _ := seg.Data["id"].(string)
+			seg.Data["name"] = adapter.ResolveName(id, members, "")
+		}
+	}
+	sentAt := time.Unix(timestamp, 0)
+	if timestamp == 0 {
+		sentAt = time.Now()
+	}
+	content := map[string]any{
+		"name":    adapter.ResolveName(event.UserID, members, event.NickName),
+		"id":      event.UserID,
+		"time":    sentAt.Format(time.DateTime),
+		"message": event.Message,
+	}
+	if event.MessageID != "" {
+		content["messageId"] = event.MessageID
+	}
+	data, err := json.Marshal(content)
+	return string(data), err
 }
 
 func normalizeMessage(event MessageEvent) ([]adapter.MessageSegment, error) {

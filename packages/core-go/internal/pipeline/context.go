@@ -20,24 +20,9 @@ func (p Pipeline) buildContext(event adapter.NormalEvent) Context {
 	if cfg == nil {
 		return Context{NormalEvent: event}
 	}
-	for i := range event.Message {
-		seg := &event.Message[i]
-		if seg.Type != "mention" {
-			continue
-		}
-		if name, _ := seg.Data["name"].(string); name != "" {
-			continue
-		}
-		if seg.Data == nil {
-			seg.Data = make(map[string]any)
-		}
-		id, _ := seg.Data["id"].(string)
-		seg.Data["name"] = resolveName(id, cfg.Members, "")
-	}
-
 	ctx := Context{
 		NormalEvent: event,
-		SenderName:  resolveName(event.UserID, cfg.Members, event.NickName),
+		SenderName:  adapter.ResolveName(event.UserID, cfg.Members, event.NickName),
 		IsAdmin:     slices.Contains(cfg.Owner, event.UserID),
 	}
 
@@ -48,14 +33,4 @@ func (p Pipeline) buildContext(event adapter.NormalEvent) Context {
 		ctx.IsTarget = len(cfg.TargetGroupID) == 0 || slices.Contains(cfg.TargetGroupID, event.Space.ID)
 	}
 	return ctx
-}
-
-func resolveName(id string, members map[string]string, fallbackName string) string {
-	if name := members[id]; id != "" && name != "" {
-		return name
-	}
-	if fallbackName != "" {
-		return fallbackName
-	}
-	return "未知"
 }

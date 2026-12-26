@@ -14,15 +14,26 @@ type Pipeline interface {
 
 // NormalEvent 是适配器归一化后传给 buildContext 的事件。
 type NormalEvent struct {
-	Adapter   Adapter
-	MessageID string
-	Message   []MessageSegment
-	Space     Space
-	UserID    string
-	NickName  string
+	Adapter     Adapter
+	MessageID   string
+	Message     []MessageSegment
+	MessageJSON string // 由适配器生成，直接作为模型的用户消息内容。
+	Space       Space
+	UserID      string
+	NickName    string
 }
 
-// MessageSegment 回复方法需要的消息段参数
+// ResolveName 优先使用成员映射中的名称，其次使用通道提供的昵称。
+func ResolveName(id string, members map[string]string, fallbackName string) string {
+	if name := members[id]; id != "" && name != "" {
+		return name
+	}
+	if fallbackName != "" {
+		return fallbackName
+	}
+	return "未知"
+}
+
 type MessageSegment struct {
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
