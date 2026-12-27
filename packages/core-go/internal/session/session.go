@@ -20,6 +20,7 @@ type Session struct {
 	pendingReply         bool // 待合并消息中是否有新的回复请求
 	messages             []fantasy.Message
 	Summary              string
+	summarizing          bool
 	MsgCountWithoutReply atomic.Int32
 	Running              bool
 	NeedReply            bool
@@ -66,14 +67,15 @@ func (s *Session) mergePending() {
 	s.pendingReply = false
 }
 
-func (s *Session) PrepareMessages() ([]fantasy.Message, bool) {
+// PrepareMessages 在同一把锁下读取历史和对应的摘要。
+func (s *Session) PrepareMessages() ([]fantasy.Message, string, bool) {
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.mergePending()
 	if cfg := config.Get(); cfg != nil {
 		s.compactIfNeeded(cfg.ContextBudgetTokens)
 	}
-	return slices.Clone(s.messages), s.NeedReply
+	return slices.Clone(s.messages), s.Summary, s.NeedReply
 }
 
 func (s *Session) MarkReplied() {
