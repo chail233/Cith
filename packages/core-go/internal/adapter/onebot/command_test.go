@@ -2,6 +2,7 @@ package onebot
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,14 +18,15 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-func newTestServer(t *testing.T) *Server {
+func newTestServer(t *testing.T, token string) *Server {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "config.json")
-	const data = `{
+	data := fmt.Sprintf(`{
+		"token":%q,
 		"owner":["1"], "targetUserId":[], "targetGroupId":["123"],
 		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
 		"models":{"chat":{"provider":"local","model":"test"}}
-	}`
+	}`, token)
 	if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +37,7 @@ func newTestServer(t *testing.T) *Server {
 }
 
 func TestHelpReply(t *testing.T) {
-	server := newTestServer(t)
+	server := newTestServer(t, "")
 	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -106,7 +108,7 @@ func TestSingleClientPerAdapter(t *testing.T) {
 		t.Cleanup(func() { conn.CloseNow() })
 		return conn
 	}
-	server := newTestServer(t)
+	server := newTestServer(t, "YOUR_TOKEN")
 	url, done := newEndpoint(server)
 	other, _ := newEndpoint(&Server{})
 	first := connect(url)
@@ -145,4 +147,34 @@ func TestSingleClientPerAdapter(t *testing.T) {
 	if err := wsjson.Read(ctx, reconnected, &reply); err != nil || reply.Action != "send_msg" {
 		t.Fatalf("重连后未收到回复: %v %v", reply, err)
 	}
+}
+
+func TestHandshakeAuth(t *testing.T) {
+	server := newTestServer(t, "test-token")
+	endpoint := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	defer endpoint.Close()
+	url := "ws" + strings.TrimPrefix(endpoint.URL, "http") + path
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dial := func(header, query string, want int) {
+		t.Helper()
+		opts := &websocket.DialOptions{HTTPHeader: make(http.Header)}
+		if header != "" {
+			opts.HTTPHeader.Set("Authorization", header)
+		}
+		conn, resp, err := websocket.Dial(ctx, url+query, opts)
+		if conn != nil {
+			t.Cleanup(func() { conn.CloseNow() })
+		}
+		if resp == nil || resp.StatusCode != want || (err == nil) != (want == http.StatusSwitchingProtocols) {
+			t.Fatalf("期望握手状态 %d，实际响应 %v，错误 %v", want, resp, err)
+		}
+	}
+	dial("", "", http.StatusUnauthorized)
+	dial("", "?access_token=wrong", http.StatusUnauthorized)
+	dial("Bearer wrong", "?access_token=test-token", http.StatusUnauthorized)
+	dial("Bearer test-token", "?access_token=wrong", http.StatusSwitchingProtocols)
+	// 已有连接时依然先鉴权，只有通过鉴权的客户端才会得到 409。
+	dial("Bearer wrong", "", http.StatusUnauthorized)
+	dial("", "?access_token=test-token", http.StatusConflict)
 }

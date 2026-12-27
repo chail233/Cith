@@ -3,12 +3,15 @@ package onebot
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -70,7 +73,34 @@ func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSe
 	return wsjson.Write(ctx, conn, map[string]any{"action": "send_msg", "params": params})
 }
 
+func authorized(r *http.Request, token string) bool {
+	token = strings.TrimSpace(token)
+	if token == "" || strings.HasPrefix(strings.ToLower(token), "your_") {
+		return true
+	}
+
+	// Bearer 优先，避免错误的请求头被查询参数覆盖。
+	scheme, candidate, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		candidate = r.URL.Query().Get("access_token")
+	}
+	given := sha256.Sum256([]byte(strings.TrimSpace(candidate)))
+	expected := sha256.Sum256([]byte(token))
+	return subtle.ConstantTimeCompare(given[:], expected[:]) == 1
+}
+
 func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
+	cfg := config.Get()
+	if cfg == nil {
+		http.Error(w, "尚未加载 OneBot 配置", http.StatusServiceUnavailable)
+		return
+	}
+	if !authorized(r, cfg.Token) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "OneBot 鉴权失败", http.StatusUnauthorized)
+		slog.Warn("OneBot 握手鉴权失败，已拒绝连接", "来源", r.RemoteAddr)
+		return
+	}
 	if !server.occupied.CompareAndSwap(false, true) {
 		http.Error(w, "该 OneBot 适配器已有客户端连接", http.StatusConflict)
 		return
