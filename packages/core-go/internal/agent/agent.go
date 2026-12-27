@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"charm.land/fantasy"
@@ -140,6 +141,14 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 		if err != nil {
 			turn.Session.AbortRun()
 			return result, err
+		}
+		// 校正提示只用于下一次 Stream，不写入会话历史。
+		call.Prompt = ""
+		if needReply && len(result.Steps) > 0 {
+			last := result.Steps[len(result.Steps)-1]
+			if len(last.Content.ToolCalls()) == 0 && strings.TrimSpace(last.Content.Text()) != "" {
+				call.Prompt = "上一条正文没有发送给用户。请调用 send_message 工具发送回复，不要直接输出正文。"
+			}
 		}
 	}
 	return result, nil

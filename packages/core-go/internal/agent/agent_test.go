@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"charm.land/fantasy"
@@ -62,7 +63,7 @@ func TestRun(t *testing.T) {
 		incoming     string
 		mention      bool
 		failFirst    bool
-		textOnly     bool
+		textFirst    bool
 		wantForced   []bool
 		wantStreams  int
 		wantAttempts int
@@ -70,7 +71,7 @@ func TestRun(t *testing.T) {
 		{name: "收尾时收到追问", incoming: "追问", mention: true, wantForced: []bool{true, false, true, false}, wantStreams: 2, wantAttempts: 2},
 		{name: "普通消息只记录", incoming: "闲聊", wantForced: []bool{true, false}, wantStreams: 1, wantAttempts: 1},
 		{name: "发送失败后再次调用", failFirst: true, wantForced: []bool{true, true, false}, wantStreams: 1, wantAttempts: 2},
-		{name: "仅返回正文时保留回复需求", textOnly: true, wantForced: []bool{true}, wantStreams: 2},
+		{name: "仅返回正文后校正并发送", textFirst: true, wantForced: []bool{true, true, false}, wantStreams: 2, wantAttempts: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := session.NewSession(adapter.Space{Channel: "onebot", From: "group", ID: "42"})
@@ -108,7 +109,14 @@ func TestRun(t *testing.T) {
 				if requests == 3 && tc.mention {
 					checkLastUserMessage(t, call.Prompt, tc.incoming)
 				}
-				if forced && !tc.textOnly {
+				if tc.textFirst && requests == 2 {
+					last := call.Prompt[len(call.Prompt)-1]
+					text, ok := last.Content[0].(fantasy.TextPart)
+					if last.Role != fantasy.MessageRoleUser || !ok || !strings.Contains(text.Text, "send_message") {
+						t.Fatal("续跑时应提示模型调用 send_message")
+					}
+				}
+				if forced && !(tc.textFirst && requests == 1) {
 					return slices.Values([]fantasy.StreamPart{
 						{Type: fantasy.StreamPartTypeToolCall, ID: strconv.Itoa(requests), ToolCallName: "send_message", ToolCallInput: `{"segments":[{"type":"text","data":{"text":"你好"}}]}`},
 						{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
@@ -123,14 +131,15 @@ func TestRun(t *testing.T) {
 			}}
 			ag := &countingAgent{Agent: fantasy.NewAgent(model)}
 			_, err := Run(t.Context(), ag, turn)
-			if tc.textOnly {
-				// Fantasy 拒绝以 assistant 结尾且 Prompt 为空的续跑请求。
-				if err == nil || !s.NeedReply {
-					t.Fatal("续跑失败时不能将正文视为已执行 send_message")
-				}
-				t.Logf("纯文本续跑失败，已保留回复需求: %v", err)
-			} else if err != nil || s.NeedReply {
+			if err != nil || s.NeedReply {
 				t.Fatalf("回复未完成，NeedReply=%t，错误=%v", s.NeedReply, err)
+			}
+			if tc.textFirst {
+				for _, msg := range s.GetMessage()[1:] {
+					if msg.Role == fantasy.MessageRoleUser {
+						t.Fatal("校正提示不应写入会话历史")
+					}
+				}
 			}
 			if s.Running || ag.streams != tc.wantStreams || requests != len(tc.wantForced) || a.attempts != tc.wantAttempts {
 				t.Fatalf("Running=%t，Stream 次数=%d，模型请求=%d，发送次数=%d", s.Running, ag.streams, requests, a.attempts)
