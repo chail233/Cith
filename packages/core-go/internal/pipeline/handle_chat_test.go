@@ -39,10 +39,10 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		last := request.Messages[len(request.Messages)-1]
 		if last.Role == "tool" {
-			if string(request.ToolChoice) != `"auto"` {
-				t.Errorf("成功执行 send_message 后仍强制调用工具: %s", request.ToolChoice)
+			if string(request.ToolChoice) != `"required"` {
+				t.Errorf("成功执行 send_message 后应要求模型选择工具: %s", request.ToolChoice)
 			}
-			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"finish","type":"function","function":{"name":"finish_turn","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, "\n\ndata: [DONE]\n\n")
 			return
 		}
 		var content string

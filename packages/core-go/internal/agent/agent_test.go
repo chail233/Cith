@@ -89,7 +89,7 @@ func TestRun(t *testing.T) {
 					t.Fatal("模型请求次数超出预期")
 				}
 				forced := tc.wantForced[requests-1]
-				choice := fantasy.ToolChoiceAuto
+				choice := fantasy.ToolChoiceRequired
 				if forced {
 					choice = fantasy.SpecificToolChoice("send_message")
 				}
@@ -116,23 +116,31 @@ func TestRun(t *testing.T) {
 						t.Fatal("续跑时应提示模型调用 send_message")
 					}
 				}
-				if forced && !(tc.textFirst && requests == 1) {
+				if tc.textFirst && requests == 1 {
 					return slices.Values([]fantasy.StreamPart{
-						{Type: fantasy.StreamPartTypeToolCall, ID: strconv.Itoa(requests), ToolCallName: "send_message", ToolCallInput: `{"segments":[{"type":"text","data":{"text":"你好"}}]}`},
-						{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
+						{Type: fantasy.StreamPartTypeTextStart, ID: "text"},
+						{Type: fantasy.StreamPartTypeTextDelta, ID: "text", Delta: "正文"},
+						{Type: fantasy.StreamPartTypeTextEnd, ID: "text"},
+						{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonStop},
 					})
 				}
+				name, input := "finish_turn", "{}"
+				if forced {
+					name, input = "send_message", `{"segments":[{"type":"text","data":{"text":"你好"}}]}`
+				}
 				return slices.Values([]fantasy.StreamPart{
-					{Type: fantasy.StreamPartTypeTextStart, ID: "text"},
-					{Type: fantasy.StreamPartTypeTextDelta, ID: "text", Delta: "正文"},
-					{Type: fantasy.StreamPartTypeTextEnd, ID: "text"},
-					{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonStop},
+					{Type: fantasy.StreamPartTypeToolCall, ID: strconv.Itoa(requests), ToolCallName: name, ToolCallInput: input},
+					{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
 				})
 			}}
 			ag := &countingAgent{Agent: fantasy.NewAgent(model)}
-			_, err := Run(t.Context(), ag, turn)
+			result, err := Run(t.Context(), ag, turn)
 			if err != nil || s.NeedReply {
 				t.Fatalf("回复未完成，NeedReply=%t，错误=%v", s.NeedReply, err)
+			}
+			results := result.Steps[len(result.Steps)-1].Content.ToolResults()
+			if len(results) != 1 || results[0].ToolName != "finish_turn" || !results[0].StopTurn {
+				t.Fatal("最后一步应由 finish_turn 结束 Stream")
 			}
 			if tc.textFirst {
 				for _, msg := range s.GetMessage()[1:] {

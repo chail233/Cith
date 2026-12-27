@@ -35,10 +35,11 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 			if opts.StepNumber > 0 {
 				step.Messages, needReply = buildMessages(prompt, &turn)
 			}
+			choice := fantasy.ToolChoiceRequired
 			if needReply {
-				choice := fantasy.SpecificToolChoice("send_message")
-				step.ToolChoice = &choice
+				choice = fantasy.SpecificToolChoice("send_message")
 			}
+			step.ToolChoice = &choice
 			return ctx, step, nil
 		},
 		RepairToolCall: nil, // TODO: 自定义工具调用修复，当前保留默认 JSON 修复。

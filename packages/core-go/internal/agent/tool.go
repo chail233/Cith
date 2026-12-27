@@ -8,5 +8,6 @@ import (
 func buildTools(t *Turn) []fantasy.AgentTool {
 	return []fantasy.AgentTool{
 		tools.NewSendMessageTool(t.Adapter, t.Space),
+		tools.NewFinishTurnTool(),
 	}
 }
