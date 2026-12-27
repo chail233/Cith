@@ -69,21 +69,26 @@ func (s *Session) summarize(agent fantasy.Agent, previous string, snapshot []fan
 	})
 
 	var summary string
-	if err != nil {
-		slog.Warn("生成会话摘要失败", "会话", s.ID, "错误", err)
-	} else if result != nil && result.Response.FinishReason == fantasy.FinishReasonStop {
+	if err == nil && result != nil && result.Response.FinishReason == fantasy.FinishReasonStop {
 		summary = strings.TrimSpace(result.Response.Content.Text())
+	}
+	if err != nil {
+		slog.Warn("生成会话摘要失败，将丢弃待总结的历史消息", "会话", s.ID, "条数", len(snapshot), "错误", err)
+	} else if summary == "" {
+		slog.Warn("会话摘要为空或未完整生成，将丢弃待总结的历史消息", "会话", s.ID, "条数", len(snapshot))
 	}
 
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.summarizing = false
-	if summary == "" || len(s.messages) < len(snapshot) {
+	if len(s.messages) < len(snapshot) {
 		return
 	}
-	// 总结期间只会追加消息或折叠内容，直接从当前历史中移除快照覆盖的前缀。
-	s.Summary = summary
+	// 无论摘要是否成功，都只移除快照覆盖的前缀，保留期间追加的消息。
 	s.messages = slices.Clone(s.messages[len(snapshot):])
+	if summary != "" {
+		s.Summary = summary
+	}
 }
 
 // 只提取对话和工具记录，不向摘要模型传入推理过程、媒体数据或提供商元数据。

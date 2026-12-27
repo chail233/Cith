@@ -16,16 +16,20 @@ import (
 type summaryModel struct {
 	testModel
 	generate func(fantasy.Call) string
+	err      error
 }
 
 func (m summaryModel) Generate(_ context.Context, call fantasy.Call) (*fantasy.Response, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
 	return &fantasy.Response{
 		FinishReason: fantasy.FinishReasonStop,
 		Content:      fantasy.ResponseContent{fantasy.TextContent{Text: m.generate(call)}},
 	}, nil
 }
 
-func TestEmptySummaryKeepsHistoryAndAllowsRetry(t *testing.T) {
+func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
 		s := session.NewSession(adapter.Space{ID: "42"})
@@ -34,9 +38,10 @@ func TestEmptySummaryKeepsHistoryAndAllowsRetry(t *testing.T) {
 		s.Agent = fantasy.NewAgent(summaryModel{generate: func(fantasy.Call) string {
 			calls++
 			if calls == 1 {
+				s.ReceiveMessage(fantasy.NewUserMessage("总结期间的新消息"), false)
 				return "  "
 			}
-			return "重试成功"
+			return "下一轮摘要"
 		}})
 		s.AppendMessage(fantasy.NewUserMessage("首条消息"), fantasy.NewUserMessage("第二条消息"))
 		s.MaybeSummarize()
@@ -44,17 +49,37 @@ func TestEmptySummaryKeepsHistoryAndAllowsRetry(t *testing.T) {
 		if calls != 0 {
 			t.Fatal("未超过阈值时不应请求摘要")
 		}
-		s.AppendMessage(fantasy.NewUserMessage(strings.Repeat("新", config.Get().ChatSummaryThresholdTokens)))
+		recent := strings.Repeat("新", config.Get().ChatSummaryThresholdTokens)
+		s.AppendMessage(fantasy.NewUserMessage(recent))
 		s.MaybeSummarize()
 		synctest.Wait()
-		if calls != 1 || s.Summary != "旧摘要" || len(s.GetMessage()) != 3 {
-			t.Fatal("空摘要应保留旧摘要和所有原文")
+		messages := s.GetMessage()
+		if calls != 1 || s.Summary != "旧摘要" || len(messages) != 2 {
+			t.Fatal("空摘要应保留旧摘要，仅丢弃待总结的前缀")
 		}
+		checkLastUserMessage(t, messages[:1], recent)
+		checkLastUserMessage(t, messages, "总结期间的新消息")
 		s.MaybeSummarize()
 		synctest.Wait()
-		if calls != 2 || s.Summary != "重试成功" || len(s.GetMessage()) != 1 {
-			t.Fatal("空摘要后应能再次触发总结")
+		if calls != 2 || s.Summary != "下一轮摘要" || len(s.GetMessage()) != 1 {
+			t.Fatal("空摘要后仍应能总结后续历史")
 		}
+	})
+}
+
+func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
+	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
+	synctest.Test(t, func(t *testing.T) {
+		s := session.NewSession(adapter.Space{ID: "42"})
+		s.Summary = "旧摘要"
+		s.Agent = fantasy.NewAgent(summaryModel{err: context.DeadlineExceeded})
+		s.AppendMessage(fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)), fantasy.NewUserMessage("近期消息"))
+		s.MaybeSummarize()
+		synctest.Wait()
+		if s.Summary != "旧摘要" || len(s.GetMessage()) != 1 {
+			t.Fatal("超时应保留旧摘要并丢弃待总结的前缀")
+		}
+		checkLastUserMessage(t, s.GetMessage(), "近期消息")
 	})
 }
 
