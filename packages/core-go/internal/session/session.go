@@ -8,6 +8,7 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 )
 
 type Session struct {
@@ -69,6 +70,9 @@ func (s *Session) PrepareMessages() ([]fantasy.Message, bool) {
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.mergePending()
+	if cfg := config.Get(); cfg != nil {
+		s.compactIfNeeded(cfg.ContextBudgetTokens)
+	}
 	return slices.Clone(s.messages), s.NeedReply
 }
 
