@@ -1,6 +1,10 @@
 package executor
 
-import "charm.land/fantasy"
+import (
+	"context"
+
+	"charm.land/fantasy"
+)
 
 // Policy 由宿主在注册工具时指定，零值要求人工审批。
 type Policy uint8
@@ -20,12 +24,12 @@ const (
 	Deny
 )
 
-func review(call fantasy.ToolCall, policy Policy) Decision {
+func review(ctx context.Context, call fantasy.ToolCall, policy Policy) Decision {
 	switch policy {
 	case PolicyTrusted:
 		return Allow
 	case PolicyShell:
-		return reviewShell(call)
+		return reviewShell(ctx, call)
 	default:
 		return Ask
 	}

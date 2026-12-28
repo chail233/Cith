@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 )
 
 func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentResult, error) {
@@ -15,6 +16,12 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 		turn.Session.AbortRun()
 		return nil, err
 	}
+	ctx = executor.WithToolContext(ctx, executor.ToolContext{
+		UserID:     turn.UserID,
+		SenderName: turn.SenderName,
+		IsAdmin:    turn.IsAdmin,
+		SessionID:  turn.Session.ID,
+	})
 	tools := buildTools(&turn)
 	var needReply bool
 	call := fantasy.AgentStreamCall{

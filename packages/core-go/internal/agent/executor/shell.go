@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,10 +9,11 @@ import (
 	"strings"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/agent-command-guard"
 )
 
-func reviewShell(call fantasy.ToolCall) Decision {
+func reviewShell(ctx context.Context, call fantasy.ToolCall) Decision {
 	var input struct {
 		Command string `json:"command"`
 		Cwd     string `json:"cwd"`
@@ -23,6 +25,9 @@ func reviewShell(call fantasy.ToolCall) Decision {
 	cwd, ok := shellWorkingDir(input.Cwd)
 	if !ok {
 		return Deny
+	}
+	if cfg := config.Get(); cfg != nil && cfg.ShellGate == "open" && ToolContextFrom(ctx).IsAdmin {
+		return Allow
 	}
 
 	switch guard.Analyze(input.Command, cwd).Decision {

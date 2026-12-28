@@ -22,7 +22,7 @@ func (t managedTool) Run(ctx context.Context, call fantasy.ToolCall) (fantasy.To
 
 // Execute 统一审查并执行工具。
 func Execute(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall, policy Policy) (fantasy.ToolResponse, error) {
-	switch review(call, policy) {
+	switch review(ctx, call, policy) {
 	case Allow:
 		return tool.Run(ctx, call)
 	case Ask:
