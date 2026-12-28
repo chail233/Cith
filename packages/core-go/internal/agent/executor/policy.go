@@ -7,9 +7,8 @@ type Policy uint8
 
 const (
 	PolicyRequireApproval Policy = iota
-	PolicyTrusted
+	PolicyTrusted                // 可信内置工具和已安装的 MCP 服务提供的工具
 	PolicyShell
-	PolicyExternal
 )
 
 // Decision 表示本次工具调用的审查结果。
@@ -27,14 +26,7 @@ func review(call fantasy.ToolCall, policy Policy) Decision {
 		return Allow
 	case PolicyShell:
 		return reviewShell(call)
-	case PolicyExternal:
-		return reviewExternal(call)
 	default:
 		return Ask
 	}
-}
-
-func reviewExternal(call fantasy.ToolCall) Decision {
-	// TODO: 检查外部工具来源和授权记录。
-	return Ask
 }
