@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
@@ -21,7 +20,7 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 	t.Chdir(dir)
 	const messageJSON = `{"id":"42","name":"小明","message":[{"type":"text","data":{"text":"你好"}}]}`
 	space := adapter.Space{Channel: "onebot", From: "group", ID: dir}
-	s := session.GlobalSessionManager.GetSession(space)
+	a := onebot.NewServer(nil)
 	var replies atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
@@ -55,7 +54,10 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 		}
 		// 第一次工具执行前到达的追问，必须留给下一步回复。
 		if replies.Add(1) == 1 {
-			s.ReceiveMessage(fantasy.NewUserMessage(messageJSON), true)
+			handleChat(&Context{NormalEvent: adapter.NormalEvent{
+				Adapter: a, Space: space, MessageJSON: messageJSON,
+				Message: []adapter.MessageSegment{{Type: "mention", Data: map[string]any{"isSelf": true}}},
+			}})
 		}
 		fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"send_message","arguments":"{\"segments\":[]}"}}]},"finish_reason":"tool_calls"}]}`, "\n\ndata: [DONE]\n\n")
 	}))
@@ -76,13 +78,14 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 	}
 
 	ctx := Context{NormalEvent: adapter.NormalEvent{
-		Adapter: onebot.NewServer(nil),
+		Adapter: a,
 		Space:   space,
 		Message: []adapter.MessageSegment{{Type: "text", Data: map[string]any{"text": "你好"}}},
 	}}
 	loadConfig("openai-compatible")
 	handleChat(&ctx)
-	if s.Agent != nil {
+	s := session.GlobalSessionManager.GetSession(space, nil)
+	if s.Adapter != a || s.Agent != nil || ctx.Handled || len(s.GetMessage()) != 1 {
 		t.Fatal("未触发回复时不应创建 Agent")
 	}
 

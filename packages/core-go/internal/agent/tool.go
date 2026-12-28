@@ -4,11 +4,12 @@ import (
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/tools"
+	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
-func buildTools(t *Turn) []fantasy.AgentTool {
+func buildTools(s *session.Session) []fantasy.AgentTool {
 	return []fantasy.AgentTool{
-		executor.Wrap(tools.NewSendMessageTool(t.Adapter, t.Space), executor.PolicyTrusted),
+		executor.Wrap(tools.NewSendMessageTool(s.Adapter, s.Space), executor.PolicyTrusted),
 		executor.Wrap(tools.NewFinishTurnTool(), executor.PolicyTrusted),
 	}
 }

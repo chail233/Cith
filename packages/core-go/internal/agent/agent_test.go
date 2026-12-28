@@ -10,6 +10,8 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
+	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
@@ -46,17 +48,28 @@ func (a *testAdapter) SendReply(space adapter.Space, msg []adapter.MessageSegmen
 type countingAgent struct {
 	fantasy.Agent
 	streams int
+	callers []executor.ToolContext
 }
 
 func (a *countingAgent) Stream(ctx context.Context, call fantasy.AgentStreamCall) (*fantasy.AgentResult, error) {
 	a.streams++
+	a.callers = append(a.callers, executor.ToolContextFrom(ctx))
 	if a.streams > 2 {
 		return nil, errors.New("超出预期的 Stream 次数")
 	}
 	return a.Agent.Stream(ctx, call)
 }
 
-func TestRun(t *testing.T) {
+func userEvent(text string, needReply bool) event.Event {
+	return event.Event{
+		Type:      event.UserMessage,
+		Message:   fantasy.NewUserMessage(text),
+		Wake:      needReply,
+		NeedReply: needReply,
+	}
+}
+
+func TestDispatch(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, tc := range []struct {
 		name         string
@@ -74,13 +87,9 @@ func TestRun(t *testing.T) {
 		{name: "仅返回正文后校正并发送", textFirst: true, wantForced: []bool{true, true, false}, wantStreams: 2, wantAttempts: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := session.NewSession(adapter.Space{Channel: "onebot", From: "group", ID: "42"})
 			a := &testAdapter{failFirst: tc.failFirst}
-			turn := Turn{NormalEvent: adapter.NormalEvent{Adapter: a, Space: s.Space}, Session: s}
+			s := session.NewSession(adapter.Space{Channel: "onebot", From: "group", ID: "42"}, a)
 			s.MsgCountWithoutReply.Store(20)
-			if !s.ReceiveMessage(fantasy.NewUserMessage("开始"), true) {
-				t.Fatal("首条消息应触发 Run")
-			}
 
 			requests := 0
 			model := testModel{stream: func(call fantasy.Call) fantasy.StreamResponse {
@@ -102,8 +111,8 @@ func TestRun(t *testing.T) {
 				// 在模型收尾时插入新消息，验证是否需要再启动一次 Stream。
 				if requests == 2 && tc.incoming != "" {
 					s.MsgCountWithoutReply.Add(1)
-					if s.ReceiveMessage(fantasy.NewUserMessage(tc.incoming), tc.mention) {
-						t.Fatal("同一会话不应并行启动 Run")
+					if result, err := Dispatch(t.Context(), s, userEvent(tc.incoming, tc.mention)); err != nil || result != nil {
+						t.Fatalf("同一会话只应排队，结果=%v，错误=%v", result, err)
 					}
 				}
 				if requests == 3 && tc.mention {
@@ -134,8 +143,9 @@ func TestRun(t *testing.T) {
 				})
 			}}
 			ag := &countingAgent{Agent: fantasy.NewAgent(model)}
-			result, err := Run(t.Context(), ag, turn)
-			if err != nil || s.NeedReply {
+			s.Agent = ag
+			result, err := Dispatch(t.Context(), s, userEvent("开始", true))
+			if err != nil || result == nil || s.NeedReply {
 				t.Fatalf("回复未完成，NeedReply=%t，错误=%v", s.NeedReply, err)
 			}
 			results := result.Steps[len(result.Steps)-1].Content.ToolResults()
@@ -159,6 +169,38 @@ func TestRun(t *testing.T) {
 				checkLastUserMessage(t, s.GetMessage(), tc.incoming)
 			}
 		})
+	}
+}
+
+func TestDispatchCallerIdentity(t *testing.T) {
+	t.Chdir(t.TempDir())
+	s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
+	ag := &countingAgent{Agent: fantasy.NewAgent(testModel{stream: func(call fantasy.Call) fantasy.StreamResponse {
+		if call.ToolChoice == nil || *call.ToolChoice != fantasy.ToolChoiceRequired {
+			t.Fatal("单独唤醒不应强制发言")
+		}
+		return slices.Values([]fantasy.StreamPart{
+			{Type: fantasy.StreamPartTypeToolCall, ID: "finish", ToolCallName: "finish_turn", ToolCallInput: "{}"},
+			{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
+		})
+	}})}
+	s.Agent = ag
+	admin := event.Event{
+		Type: event.UserMessage, Message: fantasy.NewUserMessage("开始"), Wake: true,
+		UserID: "7", SenderName: "小明", IsAdmin: true,
+	}
+	done := event.Event{Type: event.ToolCompleted, Message: fantasy.NewUserMessage("任务完成"), Wake: true}
+	for _, e := range []event.Event{admin, done} {
+		if _, err := Dispatch(t.Context(), s, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []executor.ToolContext{
+		{SessionID: s.ID, UserID: "7", SenderName: "小明", IsAdmin: true},
+		{SessionID: s.ID},
+	}
+	if !slices.Equal(ag.callers, want) {
+		t.Fatalf("后台唤醒不应继承上轮身份，实际为 %+v", ag.callers)
 	}
 }
 

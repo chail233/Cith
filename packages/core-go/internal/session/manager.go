@@ -13,7 +13,7 @@ type Manager struct {
 	sessions map[adapter.Space]*Session
 }
 
-func (m *Manager) GetSession(space adapter.Space) *Session {
+func (m *Manager) GetSession(space adapter.Space, a adapter.Adapter) *Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -23,7 +23,7 @@ func (m *Manager) GetSession(space adapter.Space) *Session {
 	if m.sessions == nil {
 		m.sessions = make(map[adapter.Space]*Session)
 	}
-	session := NewSession(space)
+	session := NewSession(space, a)
 	m.sessions[space] = session
 	return session
 }

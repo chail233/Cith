@@ -32,13 +32,13 @@ func (m summaryModel) Generate(_ context.Context, call fantasy.Call) (*fantasy.R
 func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
-		s := session.NewSession(adapter.Space{ID: "42"})
+		s := session.NewSession(adapter.Space{ID: "42"}, nil)
 		s.Summary = "旧摘要"
 		calls := 0
 		s.Agent = fantasy.NewAgent(summaryModel{generate: func(fantasy.Call) string {
 			calls++
 			if calls == 1 {
-				s.ReceiveMessage(fantasy.NewUserMessage("总结期间的新消息"), false)
+				s.ReceiveEvent(userEvent("总结期间的新消息", false))
 				return "  "
 			}
 			return "下一轮摘要"
@@ -70,7 +70,7 @@ func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
-		s := session.NewSession(adapter.Space{ID: "42"})
+		s := session.NewSession(adapter.Space{ID: "42"}, nil)
 		s.Summary = "旧摘要"
 		s.Agent = fantasy.NewAgent(summaryModel{err: context.DeadlineExceeded})
 		s.AppendMessage(fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)), fantasy.NewUserMessage("近期消息"))
@@ -86,7 +86,7 @@ func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
 func TestRunBackgroundSummary(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
-		s := session.NewSession(adapter.Space{ID: "42"})
+		s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
 		s.Summary = "旧摘要"
 		s.AppendMessage(
 			fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)),
@@ -113,9 +113,7 @@ func TestRunBackgroundSummary(t *testing.T) {
 			})
 		}
 		s.Agent = fantasy.NewAgent(model)
-		turn := Turn{NormalEvent: adapter.NormalEvent{Adapter: &testAdapter{}, Space: s.Space}, Session: s}
-		s.ReceiveMessage(fantasy.NewUserMessage("近期消息"), true)
-		if _, err := Run(t.Context(), s.Agent, turn); err != nil {
+		if _, err := Dispatch(t.Context(), s, userEvent("近期消息", true)); err != nil {
 			t.Fatal(err)
 		}
 		s.MaybeSummarize()
@@ -123,12 +121,12 @@ func TestRunBackgroundSummary(t *testing.T) {
 		if calls != 1 || s.Running || len(s.GetMessage()) != 6 {
 			t.Fatal("后台摘要应只启动一次，完成前应保留历史并释放会话")
 		}
-		if !s.ReceiveMessage(fantasy.NewUserMessage("新追问"), true) {
+		if !s.ReceiveEvent(userEvent("新追问", true)) {
 			t.Fatal("摘要期间应能接收新追问并启动下一轮")
 		}
 		close(resume)
 		synctest.Wait()
-		messages, needReply := buildMessages("系统提示", &turn)
+		messages, needReply := buildMessages("系统提示", s)
 		if len(messages) != 6 || !needReply || !strings.Contains(messages[1].Content[0].(fantasy.TextPart).Text, "新摘要") {
 			t.Fatal("新摘要应与保留的历史一起交给模型")
 		}

@@ -2,27 +2,55 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
+	"github.com/chail233/Cith/packages/core-go/internal/event"
+	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
-func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentResult, error) {
-	turn.Session.MsgCountWithoutReply.Store(0)
+// Dispatch 向会话投递事件。仅记录或排队时返回 nil, nil。
+func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.AgentResult, error) {
+	if !s.ReceiveEvent(e) {
+		return nil, nil
+	}
+	if s.Adapter == nil {
+		s.AbortRun()
+		return nil, fmt.Errorf("会话 %s 未绑定适配器", s.ID)
+	}
+	if s.Agent == nil {
+		a, err := NewAgent()
+		if err != nil {
+			s.AbortRun()
+			return nil, fmt.Errorf("创建 Agent 失败: %w", err)
+		}
+		s.Agent = a
+	}
+
+	// 同一轮续跑沿用唤醒事件的调用者身份。
+	ctx = executor.WithToolContext(ctx, executor.ToolContext{
+		UserID:     e.UserID,
+		SenderName: e.SenderName,
+		IsAdmin:    e.IsAdmin,
+		SessionID:  s.ID,
+	})
+	result, err := run(ctx, s)
+	if err != nil {
+		s.AbortRun()
+	}
+	return result, err
+}
+
+func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) {
+	s.MsgCountWithoutReply.Store(0)
 	prompt, err := buildSystemPrompt()
 	if err != nil {
-		turn.Session.AbortRun()
 		return nil, err
 	}
-	ctx = executor.WithToolContext(ctx, executor.ToolContext{
-		UserID:     turn.UserID,
-		SenderName: turn.SenderName,
-		IsAdmin:    turn.IsAdmin,
-		SessionID:  turn.Session.ID,
-	})
-	tools := buildTools(&turn)
+	tools := buildTools(s)
 	var needReply bool
 	call := fantasy.AgentStreamCall{
 		// 重试与模型选择
@@ -40,7 +68,7 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 		PrepareStep: func(ctx context.Context, opts fantasy.PrepareStepFunctionOptions) (context.Context, fantasy.PrepareStepResult, error) {
 			step := fantasy.PrepareStepResult{Tools: tools}
 			if opts.StepNumber > 0 {
-				step.Messages, needReply = buildMessages(prompt, &turn)
+				step.Messages, needReply = buildMessages(prompt, s)
 			}
 			choice := fantasy.ToolChoiceRequired
 			if needReply {
@@ -65,7 +93,7 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 		},
 		OnStepFinish: func(step fantasy.StepResult) error {
 			// 整步写入，保留工具调用与回执的配对顺序。
-			turn.Session.AppendMessage(step.Messages...)
+			s.AppendMessage(step.Messages...)
 			return nil
 		},
 		OnFinish: func(result *fantasy.AgentResult) {
@@ -128,7 +156,7 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 		},
 		OnToolResult: func(result fantasy.ToolResultContent) error {
 			if result.ToolName == "send_message" && !result.ProviderExecuted && result.Result.GetType() != fantasy.ToolResultContentTypeError {
-				turn.Session.MarkReplied()
+				s.MarkReplied()
 			}
 			return nil
 		},
@@ -143,11 +171,10 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 	}
 
 	var result *fantasy.AgentResult
-	for turn.Session.NextStream() {
-		call.Messages, needReply = buildMessages(prompt, &turn)
-		result, err = agent.Stream(ctx, call)
+	for s.NextStream() {
+		call.Messages, needReply = buildMessages(prompt, s)
+		result, err = s.Agent.Stream(ctx, call)
 		if err != nil {
-			turn.Session.AbortRun()
 			return result, err
 		}
 		// 校正提示只用于下一次 Stream，不写入会话历史。
@@ -159,12 +186,12 @@ func Run(ctx context.Context, agent fantasy.Agent, turn Turn) (*fantasy.AgentRes
 			}
 		}
 	}
-	turn.Session.MaybeSummarize()
+	s.MaybeSummarize()
 	return result, nil
 }
 
-func buildMessages(prompt string, t *Turn) ([]fantasy.Message, bool) {
-	messages, summary, needReply := t.Session.PrepareMessages()
+func buildMessages(prompt string, s *session.Session) ([]fantasy.Message, bool) {
+	messages, summary, needReply := s.PrepareMessages()
 	if prompt == "" && summary == "" {
 		return messages, needReply
 	}
