@@ -34,11 +34,6 @@ func review(call fantasy.ToolCall, policy Policy) Decision {
 	}
 }
 
-func reviewShell(call fantasy.ToolCall) Decision {
-	// TODO: 审查 Shell 命令、参数和工作目录。
-	return Ask
-}
-
 func reviewExternal(call fantasy.ToolCall) Decision {
 	// TODO: 检查外部工具来源和授权记录。
 	return Ask
