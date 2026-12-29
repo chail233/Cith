@@ -17,6 +17,7 @@ type ToolTask struct {
 	approval Approval
 	expiry   *time.Timer
 	notify   func(event.Event)
+	detach   <-chan struct{}
 }
 
 func newToolTask(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall, policy Policy, decision Decision) (*ToolTask, error) {
@@ -26,12 +27,14 @@ func newToolTask(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolC
 	}
 	tc := ToolContextFrom(ctx)
 	notify, _ := ctx.Value(taskNotifyKey{}).(func(event.Event))
+	detach, _ := ctx.Value(detachSignalKey{}).(<-chan struct{})
 	return &ToolTask{
 		call:     call,
 		context:  tc,
 		policy:   policy,
 		approval: approval,
 		notify:   notify,
+		detach:   detach,
 		task: task.New(func(runCtx context.Context) (fantasy.ToolResponse, error) {
 			return tool.Run(WithToolContext(runCtx, tc), call)
 		}),

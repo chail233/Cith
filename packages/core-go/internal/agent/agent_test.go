@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -286,4 +287,90 @@ func TestDispatchBackgroundTool(t *testing.T) {
 			t.Fatalf("原工具调用只应保留一条回执，实际为 %d", receipts)
 		}
 	})
+}
+
+func TestNeedReplyDetachesAutoTools(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, duringModel := range []bool{false, true} {
+		name := "工具等待期间"
+		if duringModel {
+			name = "模型推理期间"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
+				modelReady, release := make(chan struct{}), make(chan struct{})
+				var started atomic.Int32
+				tool := fantasy.NewParallelAgentTool("work", "耗时任务", func(ctx context.Context, _ struct{}, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
+					started.Add(1)
+					<-release
+					if ctx.Err() != nil {
+						t.Error("转后台不应取消工具执行")
+					}
+					return fantasy.NewTextResponse("完成-" + call.ID), nil
+				})
+				requests := 0
+				model := testModel{stream: func(call fantasy.Call) fantasy.StreamResponse {
+					requests++
+					var parts []fantasy.StreamPart
+					switch requests {
+					case 1:
+						<-modelReady
+						for _, id := range []string{"A", "B"} {
+							parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: id, ToolCallName: "work", ToolCallInput: "{}"})
+						}
+					case 2:
+						if call.ToolChoice == nil || *call.ToolChoice != fantasy.SpecificToolChoice("send_message") {
+							t.Error("追问应在下一步触发回复")
+						}
+						parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: "reply", ToolCallName: "send_message", ToolCallInput: `{"segments":[]}`})
+					default:
+						parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: strconv.Itoa(requests), ToolCallName: "finish_turn", ToolCallInput: "{}"})
+					}
+					return slices.Values(append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls}))
+				}}
+				s.Agent = agentWithTool{fantasy.NewAgent(model), executor.Wrap(tool, executor.PolicyTrusted, executor.ModeAuto)}
+				go func() {
+					if _, err := Dispatch(t.Context(), s, event.Event{Type: event.Scheduled, Message: fantasy.NewUserMessage("开始"), Wake: true}); err != nil {
+						t.Error(err)
+					}
+				}()
+				if !duringModel {
+					close(modelReady)
+				}
+				synctest.Wait()
+				if !duringModel && started.Load() != 2 {
+					t.Error("两个工具应已并行启动")
+				}
+				s.ReceiveEvent(event.Event{Type: event.Scheduled, Message: fantasy.NewUserMessage("提醒"), Wake: true})
+				synctest.Wait()
+				if requests != 1 {
+					t.Error("仅唤醒的事件不应打断工具等待")
+				}
+				s.ReceiveEvent(userEvent("追问", true))
+				s.ReceiveEvent(userEvent("再追问", true))
+				if duringModel {
+					close(modelReady)
+				}
+				synctest.Wait()
+				if started.Load() != 2 || requests != 3 || s.Running || s.NeedReply {
+					t.Errorf("工具完成前应已处理追问，启动数=%d，请求数=%d", started.Load(), requests)
+				}
+				close(release)
+				synctest.Wait()
+				var results []string
+				for _, msg := range s.GetMessage() {
+					if msg.Role == fantasy.MessageRoleUser {
+						text := msg.Content[0].(fantasy.TextPart).Text
+						if strings.Contains(text, "tool_completed") {
+							results = append(results, text)
+						}
+					}
+				}
+				if len(results) != 2 || !strings.Contains(strings.Join(results, ""), "完成-A") || !strings.Contains(strings.Join(results, ""), "完成-B") {
+					t.Errorf("应收到两个独立的后台结果，实际为 %v", results)
+				}
+			})
+		})
+	}
 }

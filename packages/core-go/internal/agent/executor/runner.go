@@ -43,6 +43,7 @@ func (m *ToolTaskManager) execute(t *ToolTask, mode ExecutionMode) (fantasy.Tool
 			m.remove(t.task.ID)
 			return t.task.Wait()
 		case <-time.After(autoWait):
+		case <-t.detach:
 		}
 	}
 

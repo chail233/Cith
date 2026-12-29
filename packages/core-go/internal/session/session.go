@@ -19,6 +19,7 @@ type Session struct {
 	Space                adapter.Space
 	Adapter              adapter.Adapter
 	pendingEvents        []event.Event
+	detachSignal         chan struct{}
 	messages             []fantasy.Message
 	Summary              string
 	summarizing          bool
@@ -55,6 +56,11 @@ func (s *Session) ReceiveEvent(e event.Event) bool {
 	}
 	s.pendingEvents = append(s.pendingEvents, e)
 	if s.Running {
+		if e.NeedReply && s.detachSignal != nil {
+			// 同一步的工具共享信号，连续追问只广播一次。
+			close(s.detachSignal)
+			s.detachSignal = nil
+		}
 		return false
 	}
 	s.Running = true
@@ -70,15 +76,16 @@ func (s *Session) mergePending() {
 	s.pendingEvents = nil
 }
 
-// PrepareMessages 在同一把锁下读取历史和对应的摘要。
-func (s *Session) PrepareMessages() ([]fantasy.Message, string, bool) {
+// PrepareMessages 将消息快照和本步的转后台信号一起交给 Agent。
+func (s *Session) PrepareMessages() ([]fantasy.Message, string, bool, <-chan struct{}) {
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.mergePending()
 	if cfg := config.Get(); cfg != nil {
 		s.compactIfNeeded(cfg.ContextBudgetTokens)
 	}
-	return slices.Clone(s.messages), s.Summary, s.NeedReply
+	s.detachSignal = make(chan struct{})
+	return slices.Clone(s.messages), s.Summary, s.NeedReply, s.detachSignal
 }
 
 func (s *Session) MarkReplied() {

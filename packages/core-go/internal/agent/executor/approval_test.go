@@ -47,7 +47,7 @@ func TestApprovalLifecycle(t *testing.T) {
 				}
 				id := receipt.TaskID
 				req := <-requests
-				if req.TaskID != id || req.ExpiresAt.Sub(time.Now()) != 10*time.Minute || calls.Load() != 0 {
+				if req.TaskID != id || req.ExpiresAt.Sub(time.Now()) != approvalTTL || calls.Load() != 0 {
 					t.Fatalf("待审任务不应执行: %+v", req)
 				}
 				if pending := m.ListPending(); len(pending) != 1 || pending[0].Call != call || pending[0].Status != task.Pending {
@@ -73,7 +73,7 @@ func TestApprovalLifecycle(t *testing.T) {
 				case ApprovalCancelled:
 					err = m.Cancel(id)
 				case ApprovalExpired:
-					time.Sleep(10 * time.Minute)
+					time.Sleep(approvalTTL)
 				}
 				synctest.Wait()
 				snap, ok := m.Get(id)
@@ -95,7 +95,7 @@ func TestApprovalLifecycle(t *testing.T) {
 				} else if calls.Load() != 0 || e.Type != event.ToolRejected || !strings.Contains(content, string(status)) {
 					t.Fatalf("未批准的任务应投递拒绝事件: %s", content)
 				}
-				time.Sleep(11 * time.Minute)
+				time.Sleep(approvalTTL + time.Minute)
 				if len(events) != 0 {
 					t.Fatal("过期定时器不应重复投递")
 				}

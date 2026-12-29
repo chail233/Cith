@@ -126,7 +126,7 @@ func TestRunBackgroundSummary(t *testing.T) {
 		}
 		close(resume)
 		synctest.Wait()
-		messages, needReply := buildMessages("系统提示", s)
+		messages, needReply, _ := buildMessages("系统提示", s)
 		if len(messages) != 6 || !needReply || !strings.Contains(messages[1].Content[0].(fantasy.TextPart).Text, "新摘要") {
 			t.Fatal("新摘要应与保留的历史一起交给模型")
 		}

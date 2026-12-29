@@ -31,3 +31,9 @@ type taskNotifyKey struct{}
 func WithTaskNotify(ctx context.Context, notify func(event.Event)) context.Context {
 	return context.WithValue(ctx, taskNotifyKey{}, notify)
 }
+
+type detachSignalKey struct{}
+
+func WithDetachSignal(ctx context.Context, signal <-chan struct{}) context.Context {
+	return context.WithValue(ctx, detachSignalKey{}, signal)
+}
