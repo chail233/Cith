@@ -13,12 +13,9 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
 
-const (
-	autoWait      = 5 * time.Second
-	taskRetention = 5 * time.Minute
-)
+const taskRetention = 5 * time.Minute
 
-func (m *ToolTaskManager) execute(t *ToolTask, mode ExecutionMode) (fantasy.ToolResponse, error) {
+func (m *ToolTaskManager) execute(t *ToolTask) (fantasy.ToolResponse, error) {
 	if t.approval.Status != ApprovalNone {
 		return fantasy.ToolResponse{}, errors.New("当前仅支持直接放行的工具任务")
 	}
@@ -36,15 +33,12 @@ func (m *ToolTaskManager) execute(t *ToolTask, mode ExecutionMode) (fantasy.Tool
 		return fantasy.ToolResponse{}, err
 	}
 
-	if mode == ModeAuto {
-		select {
-		case <-t.task.Done():
-			cancel()
-			m.remove(t.task.ID)
-			return t.task.Wait()
-		case <-time.After(autoWait):
-		case <-t.detach:
-		}
+	select {
+	case <-t.task.Done():
+		cancel()
+		m.remove(t.task.ID)
+		return t.task.Wait()
+	case <-t.detach:
 	}
 
 	go m.notifyWhenDone(t, cancel)

@@ -28,17 +28,30 @@ func TestImmediateToolResult(t *testing.T) {
 	})
 }
 
+func TestAutoWaitsForResultWithoutDetach(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := WithDetachSignal(t.Context(), make(chan struct{}))
+		ctx = WithTaskNotify(ctx, func(event.Event) { t.Error("没有追问时不应转后台") })
+		tool := fantasy.NewAgentTool("work", "耗时任务", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			time.Sleep(30 * time.Second)
+			return fantasy.NewTextResponse("已完成"), nil
+		})
+		got, err := Execute(ctx, tool, fantasy.ToolCall{Input: "{}"}, PolicyTrusted, ModeAuto)
+		if err != nil || got.Content != "已完成" {
+			t.Errorf("没有追问时应等待工具完成，实际为 %+v, %v", got, err)
+		}
+	})
+}
+
 func TestBackgroundToolResult(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		mode ExecutionMode
 		want task.Status
 	}{
-		{"自动转后台", ModeAuto, task.Completed},
-		{"立即转后台", ModeBackground, task.Completed},
-		{"执行失败", ModeBackground, task.Failed},
-		{"工具错误", ModeAuto, task.Failed},
-		{"取消", ModeBackground, task.Cancelled},
+		{"完成", task.Completed},
+		{"执行失败", task.Failed},
+		{"工具错误", task.Failed},
+		{"取消", task.Cancelled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -60,15 +73,14 @@ func TestBackgroundToolResult(t *testing.T) {
 					}
 					return fantasy.NewTextResponse("结果"), nil
 				})
-				start := time.Now()
+				detach := make(chan struct{})
+				ctx = WithDetachSignal(ctx, detach)
+				close(detach)
 				call := fantasy.ToolCall{ID: "call-1", Name: "work", Input: "{}"}
-				got, err := Wrap(tool, PolicyTrusted, tc.mode).Run(ctx, call)
+				got, err := Wrap(tool, PolicyTrusted, ModeAuto).Run(ctx, call)
 				var receipt struct{ TaskID, Status string }
 				if err != nil || json.Unmarshal([]byte(got.Content), &receipt) != nil || receipt.TaskID == "" || receipt.Status != "running" {
 					t.Fatalf("缺少后台任务回执: %+v, %v", got, err)
-				}
-				if elapsed := time.Since(start); (tc.mode == ModeAuto && elapsed != autoWait) || (tc.mode == ModeBackground && elapsed != 0) {
-					t.Fatalf("回执等待时间异常: %v", elapsed)
 				}
 				cancel()
 				synctest.Wait()
@@ -117,12 +129,12 @@ func TestBackgroundRequiresApprovalAndCallback(t *testing.T) {
 	})
 	ctx := WithTaskNotify(t.Context(), func(event.Event) { t.Error("未执行的任务不应通知") })
 	for _, policy := range []Policy{PolicyRequireApproval, PolicyShell} {
-		result, err := Execute(ctx, tool, fantasy.ToolCall{Input: "{}"}, policy, ModeBackground)
+		result, err := Execute(ctx, tool, fantasy.ToolCall{Input: "{}"}, policy, ModeAuto)
 		if err != nil || !result.IsError {
 			t.Fatalf("审批或拒绝分支应保留原行为: %+v, %v", result, err)
 		}
 	}
-	if result, err := Execute(t.Context(), tool, fantasy.ToolCall{Input: "{}"}, PolicyTrusted, ModeBackground); err == nil && !result.IsError {
+	if result, err := Execute(t.Context(), tool, fantasy.ToolCall{Input: "{}"}, PolicyTrusted, ModeAuto); err == nil && !result.IsError {
 		t.Fatal("缺少通知函数时不应接受后台任务")
 	}
 	job, err := newToolTask(ctx, tool, fantasy.ToolCall{Input: "{}"}, PolicyRequireApproval, Ask)
@@ -130,7 +142,7 @@ func TestBackgroundRequiresApprovalAndCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	var manager ToolTaskManager
-	if _, err := manager.execute(job, ModeBackground); err == nil || job.task.Status() != task.Pending {
+	if _, err := manager.execute(job); err == nil || job.task.Status() != task.Pending {
 		t.Fatal("执行器不能直接启动待审批任务")
 	}
 }

@@ -241,6 +241,7 @@ func TestDispatchBackgroundTool(t *testing.T) {
 		s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
 		done := make(chan struct{})
 		tool := fantasy.NewAgentTool("work", "后台任务", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			s.ReceiveEvent(userEvent("追问", true))
 			<-done
 			return fantasy.NewTextResponse("后台任务结果"), nil
 		})
@@ -248,9 +249,15 @@ func TestDispatchBackgroundTool(t *testing.T) {
 		model := testModel{stream: func(call fantasy.Call) fantasy.StreamResponse {
 			requests++
 			var parts []fantasy.StreamPart
-			if requests == 1 {
-				parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: "job", ToolCallName: "work", ToolCallInput: "{}"})
-			} else {
+			switch requests {
+			case 1:
+				return slices.Values([]fantasy.StreamPart{
+					{Type: fantasy.StreamPartTypeToolCall, ID: "job", ToolCallName: "work", ToolCallInput: "{}"},
+					{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
+				})
+			case 2:
+				parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: "reply", ToolCallName: "send_message", ToolCallInput: `{"segments":[]}`})
+			default:
 				last := call.Prompt[len(call.Prompt)-1]
 				text, ok := last.Content[0].(fantasy.TextPart)
 				if last.Role != fantasy.MessageRoleUser || !ok || !strings.Contains(text.Text, "后台任务结果") || !strings.Contains(text.Text, "tool_completed") {
@@ -262,17 +269,17 @@ func TestDispatchBackgroundTool(t *testing.T) {
 				fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
 			))
 		}}
-		ag := &countingAgent{Agent: agentWithTool{fantasy.NewAgent(model), executor.Wrap(tool, executor.PolicyTrusted, executor.ModeBackground)}}
+		ag := &countingAgent{Agent: agentWithTool{fantasy.NewAgent(model), executor.Wrap(tool, executor.PolicyTrusted, executor.ModeAuto)}}
 		s.Agent = ag
 		ctx, cancel := context.WithCancel(t.Context())
 		_, err := Dispatch(ctx, s, event.Event{Type: event.UserMessage, Message: fantasy.NewUserMessage("执行"), Wake: true, IsAdmin: true})
 		cancel()
-		if err != nil || s.Running || requests != 1 {
+		if err != nil || s.Running || requests != 2 {
 			t.Fatalf("原轮次应在任务完成前结束: %v", err)
 		}
 		close(done)
 		synctest.Wait()
-		if requests != 2 || s.Running || s.NeedReply || len(ag.callers) != 2 || ag.callers[1] != (executor.ToolContext{SessionID: s.ID}) {
+		if requests != 3 || s.Running || s.NeedReply || len(ag.callers) != 2 || ag.callers[1] != (executor.ToolContext{SessionID: s.ID}) {
 			t.Fatalf("结果应独立唤醒原会话一次，调用者为 %+v", ag.callers)
 		}
 		receipts := 0

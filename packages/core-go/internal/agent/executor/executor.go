@@ -10,9 +10,8 @@ import (
 type ExecutionMode uint8
 
 const (
-	ModeSync       ExecutionMode = iota // 直接等待工具回执
-	ModeAuto                            // 短暂等待，超时转入后台
-	ModeBackground                      // 立即返回任务 ID
+	ModeSync ExecutionMode = iota // 直接等待工具回执
+	ModeAuto                      // 等待工具完成，收到新的回复请求时转入后台
 )
 
 type managedTool struct {
@@ -39,7 +38,7 @@ func Execute(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall,
 	if mode == ModeSync && decision == Allow {
 		return tool.Run(ctx, call)
 	}
-	if mode != ModeSync && mode != ModeAuto && mode != ModeBackground {
+	if mode != ModeSync && mode != ModeAuto {
 		return fantasy.ToolResponse{}, errors.New("未知的工具执行模式")
 	}
 	if err := ctx.Err(); err != nil {
@@ -52,5 +51,5 @@ func Execute(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall,
 	if decision == Ask {
 		return GlobalToolTaskManager.submitApproval(ctx, t), nil
 	}
-	return GlobalToolTaskManager.execute(t, mode)
+	return GlobalToolTaskManager.execute(t)
 }
