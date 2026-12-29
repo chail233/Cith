@@ -1,6 +1,10 @@
 package executor
 
-import "context"
+import (
+	"context"
+
+	"github.com/chail233/Cith/packages/core-go/internal/event"
+)
 
 // ToolContext 保存本次 Run 发起人的身份和会话信息。
 type ToolContext struct {
@@ -20,4 +24,10 @@ func WithToolContext(ctx context.Context, tc ToolContext) context.Context {
 func ToolContextFrom(ctx context.Context) ToolContext {
 	tc, _ := ctx.Value(toolContextKey{}).(ToolContext)
 	return tc
+}
+
+type taskNotifyKey struct{}
+
+func WithTaskNotify(ctx context.Context, notify func(event.Event)) context.Context {
+	return context.WithValue(ctx, taskNotifyKey{}, notify)
 }

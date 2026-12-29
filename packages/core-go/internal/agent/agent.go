@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -36,6 +37,11 @@ func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.
 		SenderName: e.SenderName,
 		IsAdmin:    e.IsAdmin,
 		SessionID:  s.ID,
+	})
+	ctx = executor.WithTaskNotify(ctx, func(e event.Event) {
+		if _, err := Dispatch(context.Background(), s, e); err != nil {
+			slog.Error("处理后台工具事件失败", "会话", s.ID, "错误", err)
+		}
 	})
 	result, err := run(ctx, s)
 	if err != nil {

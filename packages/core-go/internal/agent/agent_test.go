@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
@@ -216,4 +217,73 @@ func checkLastUserMessage(t *testing.T, messages []fantasy.Message, want string)
 	if text, ok := last.Content[0].(fantasy.TextPart); !ok || text.Text != want {
 		t.Fatalf("未收到用户消息 %q", want)
 	}
+}
+
+type agentWithTool struct {
+	fantasy.Agent
+	tool fantasy.AgentTool
+}
+
+func (a agentWithTool) Stream(ctx context.Context, call fantasy.AgentStreamCall) (*fantasy.AgentResult, error) {
+	prepare := call.PrepareStep
+	call.PrepareStep = func(ctx context.Context, opts fantasy.PrepareStepFunctionOptions) (context.Context, fantasy.PrepareStepResult, error) {
+		ctx, step, err := prepare(ctx, opts)
+		step.Tools = append(step.Tools, a.tool)
+		return ctx, step, err
+	}
+	return a.Agent.Stream(ctx, call)
+}
+
+func TestDispatchBackgroundTool(t *testing.T) {
+	t.Chdir(t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
+		done := make(chan struct{})
+		tool := fantasy.NewAgentTool("work", "后台任务", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			<-done
+			return fantasy.NewTextResponse("后台任务结果"), nil
+		})
+		requests := 0
+		model := testModel{stream: func(call fantasy.Call) fantasy.StreamResponse {
+			requests++
+			var parts []fantasy.StreamPart
+			if requests == 1 {
+				parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: "job", ToolCallName: "work", ToolCallInput: "{}"})
+			} else {
+				last := call.Prompt[len(call.Prompt)-1]
+				text, ok := last.Content[0].(fantasy.TextPart)
+				if last.Role != fantasy.MessageRoleUser || !ok || !strings.Contains(text.Text, "后台任务结果") || !strings.Contains(text.Text, "tool_completed") {
+					t.Errorf("新一轮缺少任务完成事件: %+v", last)
+				}
+			}
+			return slices.Values(append(parts,
+				fantasy.StreamPart{Type: fantasy.StreamPartTypeToolCall, ID: strconv.Itoa(requests), ToolCallName: "finish_turn", ToolCallInput: "{}"},
+				fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
+			))
+		}}
+		ag := &countingAgent{Agent: agentWithTool{fantasy.NewAgent(model), executor.Wrap(tool, executor.PolicyTrusted, executor.ModeBackground)}}
+		s.Agent = ag
+		ctx, cancel := context.WithCancel(t.Context())
+		_, err := Dispatch(ctx, s, event.Event{Type: event.UserMessage, Message: fantasy.NewUserMessage("执行"), Wake: true, IsAdmin: true})
+		cancel()
+		if err != nil || s.Running || requests != 1 {
+			t.Fatalf("原轮次应在任务完成前结束: %v", err)
+		}
+		close(done)
+		synctest.Wait()
+		if requests != 2 || s.Running || s.NeedReply || len(ag.callers) != 2 || ag.callers[1] != (executor.ToolContext{SessionID: s.ID}) {
+			t.Fatalf("结果应独立唤醒原会话一次，调用者为 %+v", ag.callers)
+		}
+		receipts := 0
+		for _, message := range s.GetMessage() {
+			for _, part := range message.Content {
+				if result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part); ok && result.ToolCallID == "job" {
+					receipts++
+				}
+			}
+		}
+		if receipts != 1 {
+			t.Fatalf("原工具调用只应保留一条回执，实际为 %d", receipts)
+		}
+	})
 }

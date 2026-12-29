@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
 
@@ -14,6 +15,7 @@ type ToolTask struct {
 	context  ToolContext
 	policy   Policy
 	approval Approval
+	notify   func(event.Event)
 }
 
 func newToolTask(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall, policy Policy, decision Decision) (*ToolTask, error) {
@@ -22,11 +24,13 @@ func newToolTask(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolC
 		return nil, err
 	}
 	tc := ToolContextFrom(ctx)
+	notify, _ := ctx.Value(taskNotifyKey{}).(func(event.Event))
 	return &ToolTask{
 		call:     call,
 		context:  tc,
 		policy:   policy,
 		approval: approval,
+		notify:   notify,
 		task: task.New(func(runCtx context.Context) (fantasy.ToolResponse, error) {
 			return tool.Run(WithToolContext(runCtx, tc), call)
 		}),
@@ -48,10 +52,21 @@ func (t *ToolTask) snapshot() ToolTaskSnapshot {
 	return ToolTaskSnapshot{
 		ID:        t.task.ID,
 		CreatedAt: t.task.CreatedAt,
-		Status:    t.task.Status(),
+		Status:    t.status(),
 		Call:      t.call,
 		Context:   t.context,
 		Policy:    t.policy,
 		Approval:  t.approval,
 	}
+}
+
+func (t *ToolTask) status() task.Status {
+	status := t.task.Status()
+	if status == task.Completed {
+		// Fantasy 也允许工具只通过 IsError 报告失败。
+		if result, _ := t.task.Wait(); result.IsError {
+			return task.Failed
+		}
+	}
+	return status
 }
