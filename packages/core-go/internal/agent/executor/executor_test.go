@@ -67,7 +67,7 @@ func TestBackgroundToolResult(t *testing.T) {
 				if err != nil || json.Unmarshal([]byte(got.Content), &receipt) != nil || receipt.TaskID == "" || receipt.Status != "running" {
 					t.Fatalf("缺少后台任务回执: %+v, %v", got, err)
 				}
-				if elapsed := time.Since(start); (tc.mode == ModeAuto && elapsed != 2*time.Second) || (tc.mode == ModeBackground && elapsed != 0) {
+				if elapsed := time.Since(start); (tc.mode == ModeAuto && elapsed != autoWait) || (tc.mode == ModeBackground && elapsed != 0) {
 					t.Fatalf("回执等待时间异常: %v", elapsed)
 				}
 				cancel()

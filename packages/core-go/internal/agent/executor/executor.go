@@ -33,18 +33,13 @@ func (t managedTool) Run(ctx context.Context, call fantasy.ToolCall) (fantasy.To
 // Execute 统一审查并执行工具。
 func Execute(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall, policy Policy, mode ExecutionMode) (fantasy.ToolResponse, error) {
 	decision := review(ctx, call, policy)
-	switch decision {
-	case Allow:
-		if mode == ModeSync {
-			return tool.Run(ctx, call)
-		}
-	case Ask:
-		// TODO: 接入人工审批。
-		return fantasy.NewTextErrorResponse("工具调用需要人工审批，暂未执行"), nil
-	default:
+	if decision != Allow && decision != Ask {
 		return fantasy.NewTextErrorResponse("工具调用已被拒绝"), nil
 	}
-	if mode != ModeAuto && mode != ModeBackground {
+	if mode == ModeSync && decision == Allow {
+		return tool.Run(ctx, call)
+	}
+	if mode != ModeSync && mode != ModeAuto && mode != ModeBackground {
 		return fantasy.ToolResponse{}, errors.New("未知的工具执行模式")
 	}
 	if err := ctx.Err(); err != nil {
@@ -53,6 +48,9 @@ func Execute(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolCall,
 	t, err := newToolTask(ctx, tool, call, policy, decision)
 	if err != nil {
 		return fantasy.ToolResponse{}, err
+	}
+	if decision == Ask {
+		return GlobalToolTaskManager.submitApproval(ctx, t), nil
 	}
 	return GlobalToolTaskManager.execute(t, mode)
 }

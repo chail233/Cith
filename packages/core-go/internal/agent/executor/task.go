@@ -15,6 +15,7 @@ type ToolTask struct {
 	context  ToolContext
 	policy   Policy
 	approval Approval
+	expiry   *time.Timer
 	notify   func(event.Event)
 }
 

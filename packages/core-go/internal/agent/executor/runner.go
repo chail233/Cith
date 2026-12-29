@@ -70,11 +70,16 @@ func (m *ToolTaskManager) remove(id string) {
 
 func (m *ToolTaskManager) notifyWhenDone(t *ToolTask, cancel context.CancelFunc) {
 	result, err := t.task.Wait()
-	cancel()
+	if cancel != nil {
+		cancel()
+	}
 	id := t.task.ID
 	time.AfterFunc(taskRetention, func() { m.remove(id) })
 	notify := t.notify
 	t.notify = nil
+	if notify == nil {
+		return
+	}
 	defer func() {
 		if v := recover(); v != nil {
 			slog.Error("后台工具完成回调异常", "任务", id, "错误", v)
@@ -84,8 +89,8 @@ func (m *ToolTaskManager) notifyWhenDone(t *ToolTask, cancel context.CancelFunc)
 }
 
 func (t *ToolTask) resultEvent(result fantasy.ToolResponse, err error) event.Event {
+	kind := event.ToolCompleted
 	payload := map[string]string{
-		"type":       string(event.ToolCompleted),
 		"taskId":     t.task.ID,
 		"toolCallId": t.call.ID,
 		"tool":       t.call.Name,
@@ -93,6 +98,10 @@ func (t *ToolTask) resultEvent(result fantasy.ToolResponse, err error) event.Eve
 	}
 	var files []fantasy.FilePart
 	switch {
+	case t.approval.Status == ApprovalRejected || t.approval.Status == ApprovalExpired || t.approval.Status == ApprovalCancelled:
+		kind = event.ToolRejected
+		payload["status"] = string(t.approval.Status)
+		payload["reason"] = t.approval.Reason
 	case err != nil:
 		payload["error"] = err.Error()
 	case result.IsError:
@@ -103,9 +112,10 @@ func (t *ToolTask) resultEvent(result fantasy.ToolResponse, err error) event.Eve
 			files = append(files, fantasy.FilePart{Data: result.Data, MediaType: result.MediaType})
 		}
 	}
+	payload["type"] = string(kind)
 	data, _ := json.Marshal(payload)
 	return event.Event{
-		Type:    event.ToolCompleted,
+		Type:    kind,
 		Message: fantasy.NewUserMessage(string(data), files...),
 		Wake:    true,
 	}

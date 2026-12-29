@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
@@ -42,6 +43,11 @@ func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.
 		if _, err := Dispatch(context.Background(), s, e); err != nil {
 			slog.Error("处理后台工具事件失败", "会话", s.ID, "错误", err)
 		}
+	})
+	ctx = executor.WithApprovalRequest(ctx, func(req executor.ApprovalRequest) error {
+		text := fmt.Sprintf("有一项工具调用等待管理员审批，%s 前有效。\n任务 ID：%s\n查看详情（仅私聊返回）：#do-pending %s\n批准：#do-yes %s\n拒绝：#do-no %s",
+			req.ExpiresAt.Format("15:04:05"), req.TaskID, req.TaskID, req.TaskID, req.TaskID)
+		return s.Adapter.SendReply(s.Space, []adapter.MessageSegment{{Type: "text", Data: map[string]any{"text": text}}})
 	})
 	result, err := run(ctx, s)
 	if err != nil {

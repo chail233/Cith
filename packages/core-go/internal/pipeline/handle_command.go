@@ -24,6 +24,9 @@ type param struct {
 func commandList() []command {
 	return []command{
 		{name: "help", description: "显示指令列表", handle: handleHelp},
+		{name: "do-pending", needAdmin: true, description: "私聊查看待审批任务，可指定任务 ID", handle: handlePending},
+		{name: "do-yes", needAdmin: true, description: "批准工具调用", params: []param{{"id", "任务 ID，多个用空格分隔"}}, handle: handleApprove},
+		{name: "do-no", needAdmin: true, description: "拒绝工具调用", params: []param{{"id", "任务 ID，多个用空格分隔"}}, handle: handleReject},
 	}
 }
 

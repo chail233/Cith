@@ -3,6 +3,7 @@ package executor
 import (
 	"fmt"
 	"sync"
+	"time"
 )
 
 var GlobalToolTaskManager ToolTaskManager
@@ -19,6 +20,21 @@ func (m *ToolTaskManager) register(t *ToolTask) error {
 	id := t.task.ID
 	if _, exists := m.tasks[id]; exists {
 		return fmt.Errorf("工具任务 %s 已注册", id)
+	}
+	if t.approval.Status == ApprovalPending {
+		count := 0
+		for _, existing := range m.tasks {
+			if existing.approval.Status == ApprovalPending {
+				count++
+			}
+		}
+		if count >= maxPendingApprovals {
+			return fmt.Errorf("待审批任务已达上限，工具未执行")
+		}
+		t.approval.ExpiresAt = time.Now().Add(approvalTTL)
+		t.expiry = time.AfterFunc(approvalTTL, func() {
+			_ = m.resolve(id, ApprovalExpired, "", "审批已过期")
+		})
 	}
 	if m.tasks == nil {
 		m.tasks = make(map[string]*ToolTask)
@@ -52,16 +68,5 @@ func (m *ToolTaskManager) List(sessionID string) []ToolTaskSnapshot {
 }
 
 func (m *ToolTaskManager) Cancel(id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	t, ok := m.tasks[id]
-	if !ok {
-		return fmt.Errorf("工具任务 %s 不存在", id)
-	}
-	if t.approval.Status == ApprovalPending {
-		t.approval.Status = ApprovalCancelled
-	}
-	t.task.Cancel()
-	return nil
+	return m.resolve(id, ApprovalCancelled, "", "任务已取消")
 }

@@ -15,6 +15,9 @@ func NewPipeline() Pipeline {
 func (p Pipeline) Run(event adapter.NormalEvent) {
 	ctx := p.buildContext(event)
 	if !ctx.IsTarget {
+		if isPrivateApprovalCommand(&ctx) {
+			handleCommand(&ctx)
+		}
 		return
 	}
 	for _, handle := range p.handlers {
