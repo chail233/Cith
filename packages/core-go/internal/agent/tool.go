@@ -10,6 +10,7 @@ import (
 func buildTools(s *session.Session) []fantasy.AgentTool {
 	return []fantasy.AgentTool{
 		executor.Wrap(tools.NewSendMessageTool(s.Adapter, s.Space), executor.PolicyTrusted, executor.ModeSync),
+		executor.Wrap(tools.NewRunShellTool(), executor.PolicyShell, executor.ModeAuto),
 		executor.Wrap(tools.NewFinishTurnTool(), executor.PolicyTrusted, executor.ModeSync),
 	}
 }
