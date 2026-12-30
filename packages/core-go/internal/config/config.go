@@ -16,6 +16,7 @@ const (
 	RootDir           = ".cith"
 	PromptDir         = RootDir + "/prompt"
 	SkillsDir         = RootDir + "/skills"
+	ImagesDir         = RootDir + "/images"
 	DefaultConfigPath = RootDir + "/config.json"
 
 	defaultOnebotPort                 = 2365
@@ -88,6 +89,18 @@ type ProviderConfig struct {
 type ModelConfig struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	Vision   bool   `json:"vision"` // 聊天模型能否直接接收图片
+}
+
+// IsTarget 供适配器下载附件前和管线分发时共用。
+func (cfg *Config) IsTarget(from, id string) bool {
+	switch from {
+	case "user":
+		return len(cfg.TargetUserID) == 0 || slices.Contains(cfg.TargetUserID, id)
+	case "group":
+		return len(cfg.TargetGroupID) == 0 || slices.Contains(cfg.TargetGroupID, id)
+	}
+	return false
 }
 
 type WebConfig struct {

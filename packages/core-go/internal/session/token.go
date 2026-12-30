@@ -1,10 +1,14 @@
 package session
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"charm.land/fantasy"
 )
+
+// 各提供商按分辨率或分块计费，这里为上下文里的每张图片预留估算额度。
+const imageTokens = 1600
 
 func estimateTokens(messages []fantasy.Message) int {
 	total := 4 * len(messages)
@@ -47,11 +51,17 @@ func partTokens(part fantasy.MessagePart) int {
 			return n + textTokens(out.Error.Error())
 		}
 		if out, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](p.Output); ok {
+			if strings.HasPrefix(out.MediaType, "image/") {
+				return n + textTokens(out.Text) + imageTokens
+			}
 			return n + textTokens(out.Text) + (len(out.Data)+3)/4
 		}
 		return n
 	}
 	if p, ok := fantasy.AsMessagePart[fantasy.FilePart](part); ok {
+		if strings.HasPrefix(p.MediaType, "image/") {
+			return textTokens(p.Filename) + imageTokens
+		}
 		return textTokens(p.Filename) + (len(p.Data)+2)/3
 	}
 	return 0

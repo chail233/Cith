@@ -24,13 +24,7 @@ func (p Pipeline) buildContext(event adapter.NormalEvent) Context {
 		NormalEvent: event,
 		SenderName:  adapter.ResolveName(event.UserID, cfg.Members, event.NickName),
 		IsAdmin:     slices.Contains(cfg.Owner, event.UserID),
-	}
-
-	switch event.Space.From {
-	case "user":
-		ctx.IsTarget = len(cfg.TargetUserID) == 0 || slices.Contains(cfg.TargetUserID, event.Space.ID)
-	case "group":
-		ctx.IsTarget = len(cfg.TargetGroupID) == 0 || slices.Contains(cfg.TargetGroupID, event.Space.ID)
+		IsTarget:    cfg.IsTarget(event.Space.From, event.Space.ID),
 	}
 	return ctx
 }

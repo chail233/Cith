@@ -197,15 +197,22 @@ func (server *Server) handleChatMessage(data []byte) error {
 		UserID:    string(event.UserID),
 		NickName:  nickname,
 	}
-	var members map[string]string
-	if cfg := config.Get(); cfg != nil {
-		members = cfg.Members
-	}
-	normal.MessageJSON, err = modelMessageJSON(normal, event.Time, members)
-	if err != nil {
-		return fmt.Errorf("序列化 OneBot 模型消息失败: %w", err)
-	}
-	go server.pipeline.Run(normal)
+	// 下载附件不能阻塞 WebSocket 读循环。
+	go func() {
+		cfg := config.Get()
+		var members map[string]string
+		if cfg != nil {
+			members = cfg.Members
+		}
+		prepareImages(space, message, cfg != nil && cfg.IsTarget(space.From, space.ID))
+		content, err := modelMessageJSON(normal, event.Time, members)
+		if err != nil {
+			slog.Error("序列化 OneBot 模型消息失败", "错误", err)
+			return
+		}
+		normal.MessageJSON = content
+		server.pipeline.Run(normal)
+	}()
 	return nil
 }
 
@@ -285,13 +292,11 @@ func normalizeSegment(kind string, data map[string]any, selfID ID) adapter.Messa
 		data = map[string]any{"id": id, "isSelf": isSelf, "name": name}
 	case "reply":
 		data["id"] = field("id")
-	case "image", "record", "file":
+	case "image":
+		data = map[string]any{"file": field("file"), "url": field("url"), "alt": field("summary")}
+	case "record", "file":
 		data["media"] = map[string]any{"uri": field("url")}
 		switch kind {
-		case "image":
-			if alt := field("summary"); alt != "" {
-				data["alt"] = alt
-			}
 		case "record":
 			kind = "voice"
 			duration, err := strconv.ParseFloat(field("duration"), 64)

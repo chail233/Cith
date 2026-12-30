@@ -1,7 +1,14 @@
 package onebot
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,7 +33,7 @@ func TestChatMessagePipeline(t *testing.T) {
 		  "self_id":9007199254740993,"sender":{"nickname":"小明"},"message":[
 		    {"type":"at","data":{"qq":9007199254740993}},
 		    {"type":"text","data":{"text":"看看"}},
-		    {"type":"image","data":{"url":"https://example.org/a","summary":"图片"}},
+		    {"type":"image","data":{"url":"file:///unexpected.png","summary":"图片"}},
 		    {"type":"reply","data":{"id":-1}},
 		    {"type":"record","data":{"duration":"3"}}
 		  ]}`,
@@ -76,6 +83,37 @@ func TestChatMessagePipeline(t *testing.T) {
 		m[1].Data["text"] != "看看" || m[2].Data["alt"] != "图片" ||
 		m[3].Data["id"] != "-1" || m[4].Type != "voice" || m[4].Data["duration"] != 3.0 {
 		t.Fatalf("群聊消息段转换错误: %+v", m)
+	}
+}
+
+func TestOneBotImage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	server := newTestServer(t, "")
+	p := &recordingPipeline{}
+	server.pipeline = p
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3, 3))); err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range []string{"999", "123"} {
+		input := fmt.Sprintf(`{"message_type":"group","group_id":%q,"user_id":42,"message":[{"type":"image","data":{"file":"base64://%s","summary":"截图","media":{"localPath":"injected"}}}]}`, group, base64.StdEncoding.EncodeToString(buf.Bytes()))
+		synctest.Test(t, func(t *testing.T) {
+			if err := server.handleChatMessage([]byte(input)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if len(p.events) != 2 || strings.Contains(p.events[0].MessageJSON, "localPath") {
+		t.Fatal("未授权会话不应保存图片")
+	}
+	event := p.events[1]
+	if strings.Contains(event.MessageJSON, "base64") || strings.Contains(event.MessageJSON, "injected") || !strings.Contains(event.MessageJSON, "localPath") {
+		t.Fatal("模型消息应只包含受信任的图片引用", event.MessageJSON)
+	}
+	media := event.Message[0].Data["media"].(map[string]any)
+	data, err := os.ReadFile(media["localPath"].(string))
+	if err != nil || !bytes.Equal(data, buf.Bytes()) {
+		t.Fatal("图片缓存失败", err)
 	}
 }
 

@@ -37,7 +37,10 @@ func TestMCPTools(t *testing.T) {
 			t.Errorf("调用参数错误：%s", req.Params.Arguments)
 		}
 		return &sdk.CallToolResult{
-			Content:           []sdk.Content{&sdk.TextContent{Text: "找到文档"}},
+			Content: []sdk.Content{
+				&sdk.TextContent{Text: "找到文档"},
+				&sdk.ImageContent{MIMEType: "image/png", Data: []byte("preview")},
+			},
 			StructuredContent: map[string]any{"title": "使用指南"},
 		}, nil
 	})
@@ -102,7 +105,7 @@ func TestMCPTools(t *testing.T) {
 			name, input = "use_tool", fmt.Sprintf(`{"name":%q,"arguments":{"id":9007199254740993}}`, found[0].Name)
 		case 3:
 			text := mcpReceipt(t, call, "use_tool")
-			if !strings.Contains(text, "找到文档") || !strings.Contains(text, "使用指南") {
+			if !strings.Contains(text, "找到文档") || !strings.Contains(text, "使用指南") || !strings.Contains(text, "未配置识图能力") {
 				t.Fatalf("MCP 结果不完整：%s", text)
 			}
 			name, input = "finish_turn", "{}"
