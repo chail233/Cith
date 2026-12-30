@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/mcp"
 	"github.com/chail233/Cith/packages/core-go/internal/vision"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -65,7 +66,7 @@ func NewUseTool() fantasy.AgentTool {
 			if err != nil || !strings.HasPrefix(resp.MediaType, "image/") {
 				return resp, err
 			}
-			image := vision.View(ctx, resp.Data, "")
+			image := vision.View(ctx, executor.ToolContextFrom(ctx).SessionID, resp.Data, "")
 			image.Content = strings.TrimSpace(resp.Content + "\n" + image.Content)
 			// 图片不可读时仍保留 MCP 返回的有效文本。
 			if image.IsError && resp.Content != "" {

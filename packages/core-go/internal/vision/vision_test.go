@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/usage"
 )
 
 func TestImageStore(t *testing.T) {
@@ -67,7 +69,7 @@ func TestVisionRouting(t *testing.T) {
 			t.Errorf("识图请求错误 %+v %v", body, err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"第 3 行"},"finish_reason":"stop"}]}`)
+		fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"第 3 行"},"finish_reason":"stop"}],"usage":{"prompt_tokens":300,"completion_tokens":6,"total_tokens":306}}`)
 	}))
 	defer ts.Close()
 	for _, tc := range []struct {
@@ -83,7 +85,7 @@ func TestVisionRouting(t *testing.T) {
 		if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
 			t.Fatal("加载配置失败", err)
 		}
-		out := View(t.Context(), img.Bytes(), "哪一行")
+		out := View(t.Context(), "onebot:user:42", img.Bytes(), "哪一行")
 		if tc.native {
 			if out.MediaType != tc.want || !bytes.Equal(out.Data, img.Bytes()) {
 				t.Fatal("未向主模型返回原图")
@@ -91,6 +93,22 @@ func TestVisionRouting(t *testing.T) {
 		} else if !strings.Contains(out.Content, tc.want) || len(out.Data) != 0 || out.IsError != (tc.extra == "") {
 			t.Fatalf("识图结果有误 %+v", out)
 		}
+	}
+	files, err := filepath.Glob(filepath.Join(usage.Dir, "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("缺少识图用量文件：%v %v", files, err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []usage.Record
+	if err := json.Unmarshal(data, &records); err != nil || len(records) != 1 {
+		t.Fatalf("只有独立识图应单独计数：%s %v", data, err)
+	}
+	r := records[0]
+	if r.Purpose != usage.Vision || r.Provider != "test" || r.Model != "reader" || r.SessionID != "onebot:user:42" || r.InputTokens != 300 || r.OutputTokens != 6 {
+		t.Fatalf("识图用量错误：%+v", r)
 	}
 }
 

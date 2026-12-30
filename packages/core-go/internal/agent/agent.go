@@ -12,6 +12,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
+	"github.com/chail233/Cith/packages/core-go/internal/usage"
 )
 
 // Dispatch 向会话投递事件。仅记录或排队时返回 nil, nil。
@@ -63,6 +64,7 @@ func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) 
 		return nil, err
 	}
 	tools := buildTools(s)
+	var request usage.Request
 	var needReply bool
 	var detachSignal <-chan struct{}
 	call := fantasy.AgentStreamCall{
@@ -100,8 +102,8 @@ func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) 
 			// TODO: 更新任务完成状态。
 			return nil
 		},
-		OnStepStart: func(step int) error {
-			// TODO: 更新当前执行步骤。
+		OnStepStart: func(_ int) error {
+			request = usage.Start(s.ID, usage.Chat)
 			return nil
 		},
 		OnStepFinish: func(step fantasy.StepResult) error {
@@ -177,8 +179,8 @@ func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) 
 			// TODO: 处理引用来源。
 			return nil
 		},
-		OnStreamFinish: func(usage fantasy.Usage, reason fantasy.FinishReason, metadata fantasy.ProviderMetadata) error {
-			// TODO: 记录本次响应流的用量和结束原因。
+		OnStreamFinish: func(u fantasy.Usage, _ fantasy.FinishReason, _ fantasy.ProviderMetadata) error {
+			request.Finish(u)
 			return nil
 		},
 	}

@@ -10,6 +10,7 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/usage"
 )
 
 const summaryPrompt = `请将已有摘要和新增的历史对话合并为一份简洁、可独立使用的中文摘要。
@@ -62,11 +63,16 @@ func (s *Session) summarize(agent fantasy.Agent, previous string, snapshot []fan
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	result, err := agent.Generate(ctx, fantasy.AgentCall{
+	call := fantasy.AgentCall{
 		Messages: []fantasy.Message{fantasy.NewSystemMessage(summaryPrompt)},
 		Prompt:   buildSummaryPrompt(previous, snapshot),
 		StopWhen: []fantasy.StopCondition{fantasy.StepCountIs(1)},
-	})
+	}
+	request := usage.Start(s.ID, usage.Summary)
+	result, err := agent.Generate(ctx, call)
+	if result != nil {
+		request.Finish(result.TotalUsage)
+	}
 
 	var summary string
 	if err == nil && result != nil && result.Response.FinishReason == fantasy.FinishReasonStop {

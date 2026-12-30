@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chail233/Cith/packages/core-go/internal/usage"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
@@ -58,7 +59,7 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 				t.Error("摘要应只包含第一轮对话和回复，不应携带聊天工具")
 			}
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"用户选择了青竹"},"finish_reason":"stop"}]}`)
+			fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"用户选择了青竹"},"finish_reason":"stop"}],"usage":{"prompt_tokens":40,"completion_tokens":5,"total_tokens":45}}`)
 			select {
 			case summarized <- struct{}{}:
 			case <-ctx.Done():
@@ -202,6 +203,7 @@ func TestCoreSystem(t *testing.T) {
 			}
 		}
 	}
+	checkModelUsage(t, ctx, dir)
 	for _, name := range []string{"prompt/system.md", "prompt/personality.md", "skills/skill-manager/SKILL.md"} {
 		if _, err := os.Stat(filepath.Join(dir, ".cith", name)); err != nil {
 			t.Fatal(err)
@@ -215,7 +217,59 @@ func TestCoreSystem(t *testing.T) {
 }
 
 func writeToolCall(w http.ResponseWriter, id, name, args string) {
-	fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", id, name, args)
+	fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", id, name, args)
+	fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens":10,"total_tokens":110}}`+"\n\ndata: [DONE]\n\n")
+}
+
+// 三轮对话各有两步流式调用，第二轮结束后另有一次后台摘要。
+func checkModelUsage(t *testing.T, ctx context.Context, dir string) {
+	t.Helper()
+	for {
+		var records []usage.Record
+		files, err := filepath.Glob(filepath.Join(dir, usage.Dir, "*.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range files {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var day []usage.Record
+			if err := json.Unmarshal(data, &day); err != nil {
+				t.Fatal(err)
+			}
+			records = append(records, day...)
+		}
+		if len(records) >= 7 {
+			counts := map[string]int{}
+			for _, r := range records {
+				if r.Provider != "local" || r.Model != "test-chat" || !r.Reported || r.Time.IsZero() || r.DurationMS < 0 {
+					t.Fatalf("请求元数据错误：%+v", r)
+				}
+				switch r.Purpose {
+				case usage.Chat:
+					if r.InputTokens != 100 || r.CacheReadTokens != 80 || r.OutputTokens != 10 || r.TotalTokens != 110 {
+						t.Fatalf("流式用量错误：%+v", r)
+					}
+				case usage.Summary:
+					if r.InputTokens != 40 || r.OutputTokens != 5 || r.TotalTokens != 45 {
+						t.Fatalf("摘要用量错误：%+v", r)
+					}
+				}
+				counts[r.SessionID+"/"+string(r.Purpose)]++
+			}
+			if len(records) != 7 || counts["onebot:group:123/chat"] != 4 || counts["onebot:group:456/chat"] != 2 || counts["onebot:group:123/summary"] != 1 {
+				t.Fatalf("会话或请求计数错误：%v", counts)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("等待用量写入超时，已记录 %d 条", len(records))
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func startCore(t *testing.T, ctx context.Context, modelURL, dir string) *websocket.Conn {
