@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log/slog"
 	"os"
@@ -8,7 +9,9 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
+	"github.com/chail233/Cith/packages/core-go/internal/session"
 	"github.com/chail233/Cith/packages/core-go/internal/skills"
+	"github.com/chail233/Cith/packages/core-go/internal/vision"
 )
 
 func main() {
@@ -27,6 +30,10 @@ func main() {
 	if config.LoadConfig(*configPath) == nil {
 		os.Exit(1)
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go vision.RunCleanup(ctx, session.GlobalSessionManager.ImageReferences)
 
 	pipe := pipeline.NewPipeline()
 	onebotAdapter := onebot.NewServer(pipe)

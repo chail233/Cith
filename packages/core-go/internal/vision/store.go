@@ -78,6 +78,8 @@ func Save(space adapter.Space, data []byte) (string, error) {
 		return "", err
 	}
 	target := path.Join(dir, name)
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
 	if err = os.Rename(file.Name(), target); err != nil {
 		return "", err
 	}
