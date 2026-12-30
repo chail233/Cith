@@ -2,12 +2,14 @@ package agent
 
 import (
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
 	"sync"
 
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/skills"
 )
 
 //go:embed default_system.md
@@ -15,10 +17,10 @@ var defaultSystemPrompt string
 
 var promptMu sync.Mutex
 
-// buildSystemPrompt 按系统提示词、人格提示词的顺序组装，跳过空白内容。
+// buildSystemPrompt 依次组装系统提示词、人格提示词和本轮技能列表。
 func buildSystemPrompt() (string, error) {
 	var parts []string
-	for _, load := range []func() (string, error){loadSystemPrompt, loadPersonnalityPrompt} {
+	for _, load := range []func() (string, error){loadSystemPrompt, loadPersonnalityPrompt, loadSkillsPrompt} {
 		prompt, err := load()
 		if err != nil {
 			return "", err
@@ -28,6 +30,18 @@ func buildSystemPrompt() (string, error) {
 		}
 	}
 	return strings.Join(parts, "\n\n"), nil
+}
+
+func loadSkillsPrompt() (string, error) {
+	list := skills.Discover(config.SkillsDir)
+	if len(list) == 0 {
+		return "", nil
+	}
+	data, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return "## 可用技能\n任务匹配时，使用 run_shell 在启动目录（cwd 为 \".\"）读取对应的 <dir>/SKILL.md。技能中的相对路径以 dir 为基准。\n" + string(data), nil
 }
 
 // loadSystemPrompt 首次使用时写入内置默认提示词。

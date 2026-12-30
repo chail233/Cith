@@ -15,6 +15,7 @@ import (
 const (
 	RootDir           = ".cith"
 	PromptDir         = RootDir + "/prompt"
+	SkillsDir         = RootDir + "/skills"
 	DefaultConfigPath = RootDir + "/config.json"
 
 	defaultOnebotPort                 = 2365
