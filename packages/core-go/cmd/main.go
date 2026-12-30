@@ -8,6 +8,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
+	"github.com/chail233/Cith/packages/core-go/internal/skills"
 )
 
 func main() {
@@ -19,6 +20,9 @@ func main() {
 			slog.Error("创建运行目录失败", "目录", dir, "错误", err)
 			os.Exit(1)
 		}
+	}
+	if err := skills.EnsureSkillManager(config.SkillsDir); err != nil {
+		slog.Warn("初始化内置技能 skill-manager 失败", "错误", err)
 	}
 	if config.LoadConfig(*configPath) == nil {
 		os.Exit(1)

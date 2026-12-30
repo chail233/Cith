@@ -202,8 +202,8 @@ func TestCoreSystem(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"system.md", "personality.md"} {
-		if _, err := os.Stat(filepath.Join(dir, ".cith", "prompt", name)); err != nil {
+	for _, name := range []string{"prompt/system.md", "prompt/personality.md", "skills/skill-manager/SKILL.md"} {
+		if _, err := os.Stat(filepath.Join(dir, ".cith", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
