@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,7 +101,10 @@ func TestClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	tools := client.ListTools()
+	tools, err := client.ListTools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(tools) != 6 {
 		t.Fatalf("应加载三个服务的全部分页工具，实际为 %+v", tools)
 	}
@@ -137,8 +141,11 @@ func TestClient(t *testing.T) {
 	if err := client.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.CallTool(ctx, "local", "echo", nil); err == nil || len(client.ListTools()) != 0 {
+	if _, err := client.CallTool(ctx, "local", "echo", nil); err == nil {
 		t.Fatal("关闭后不应再提供工具")
+	}
+	if _, err := client.ListTools(ctx); err == nil {
+		t.Fatal("关闭后不应重新连接")
 	}
 }
 
@@ -169,7 +176,10 @@ func TestRejectCrossOrigin(t *testing.T) {
 func TestConnect(t *testing.T) {
 	loadConfig(t, config.MCPServerConfig{Name: "off", Disabled: true})
 	client, err := Connect(t.Context())
-	if err != nil || len(client.ListTools()) != 0 {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := client.ListTools(t.Context()); err != nil || len(tools) != 0 {
 		t.Fatal("没有启用的服务时应返回空客户端", err)
 	}
 	client.Close()
@@ -181,5 +191,145 @@ func TestConnect(t *testing.T) {
 	cancel()
 	if _, err := Connect(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("应尊重调用方取消：%v", err)
+	}
+}
+
+func serveMCP(t *testing.T, server *sdk.Server) config.MCPServerConfig {
+	t.Helper()
+	ts := httptest.NewServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server {
+		return server
+	}, nil))
+	t.Cleanup(ts.Close)
+	return config.MCPServerConfig{Name: "remote", Transport: "http", URL: ts.URL}
+}
+
+func TestListToolsRefresh(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	first := testServer("first")
+	server := serveMCP(t, first)
+	replacement := serveMCP(t, testServer("second"))
+	loadConfig(t)
+	client, err := Connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	check := func(n int) {
+		t.Helper()
+		tools, err := client.ListTools(ctx)
+		if err != nil || len(tools) != n {
+			t.Fatalf("期望 %d 个工具，实际为 %+v，错误 %v", n, tools, err)
+		}
+	}
+	loadConfig(t, server)
+	check(2)
+	first.RemoveTools("fail")
+	check(1)
+	loadConfig(t, replacement)
+	check(2)
+	result, err := client.CallTool(ctx, server.Name, "echo", nil)
+	if err != nil || result.Content[0].(*sdk.TextContent).Text != "second/" {
+		t.Fatalf("修改地址后未切换服务：%v %v", result, err)
+	}
+	replacement.Disabled = true
+	loadConfig(t, replacement)
+	check(0)
+	if _, err := client.CallTool(ctx, server.Name, "echo", nil); err == nil {
+		t.Fatal("禁用的服务不应再接受调用")
+	}
+	loadConfig(t, server)
+	check(1)
+	loadConfig(t)
+	check(0)
+	if _, err := client.CallTool(ctx, server.Name, "echo", nil); err == nil {
+		t.Fatal("移除的服务不应再接受调用")
+	}
+}
+
+func TestListToolsRetry(t *testing.T) {
+	server := testServer("retry")
+	var handshakes atomic.Int32
+	var fail atomic.Bool
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			switch method {
+			case "server/discover", "initialize":
+				handshakes.Add(1)
+			case "tools/list":
+				if fail.Swap(false) {
+					return nil, errors.New("暂时不可用")
+				}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	cfg := serveMCP(t, server)
+	loadConfig(t, cfg)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client, err := Connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	initial := handshakes.Load()
+	loadConfig(t, cfg)
+	if tools, err := client.ListTools(ctx); err != nil || len(tools) != 2 || initial == 0 || handshakes.Load() != initial {
+		t.Fatalf("配置未变时应复用连接，握手次数 %d -> %d，错误 %v", initial, handshakes.Load(), err)
+	}
+	fail.Store(true)
+	if _, err := client.ListTools(ctx); err == nil {
+		t.Fatal("唯一服务查询失败应返回错误")
+	}
+	if tools, err := client.ListTools(ctx); err != nil || len(tools) != 2 || handshakes.Load() == initial {
+		t.Fatalf("下次刷新应重新连接并恢复工具列表：%v %v", tools, err)
+	}
+}
+
+func TestRemoveDuringCall(t *testing.T) {
+	server := testServer("busy")
+	started, finish := make(chan struct{}), make(chan struct{})
+	server.AddTool(&sdk.Tool{Name: "wait", InputSchema: map[string]any{"type": "object"}},
+		func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			close(started)
+			select {
+			case <-finish:
+				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "完成"}}}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		})
+	loadConfig(t, serveMCP(t, server))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client, err := Connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	done := make(chan error, 1)
+	go func() {
+		res, err := client.CallTool(ctx, "remote", "wait", nil)
+		if err == nil && (res.IsError || len(res.Content) == 0) {
+			err = errors.New("未收到原调用的回执")
+		}
+		done <- err
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatal("调用提前结束", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	loadConfig(t)
+	tools, err := client.ListTools(ctx)
+	close(finish)
+	if err != nil || len(tools) != 0 {
+		t.Fatal("移除服务后应立即更新列表", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal("不应中断已开始的调用", err)
 	}
 }
