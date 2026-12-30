@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,12 +41,18 @@ func TestMCPTools(t *testing.T) {
 			StructuredContent: map[string]any{"title": "使用指南"},
 		}, nil
 	})
-	ts := httptest.NewServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
+	var connected atomic.Bool
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		connected.Store(true)
+		handler.ServeHTTP(w, r)
+	}))
 	defer ts.Close()
 	cfg := fmt.Sprintf(`{"owner":["42"],"targetUserId":[],
 		"providers":{"test":{"type":"openai","apiKey":"test-key"}},
 		"models":{"chat":{"provider":"test","model":"test"}},
-		"mcpServers":[{"name":"docs","transport":"http","url":%q}]}`, ts.URL)
+		"mcpServers":[{"name":"docs","description":"查询项目文档","transport":"http","url":%q,
+			"headers":{"Authorization":"Bearer private-key"}},{"name":"hidden-server","disabled":true}]}`, ts.URL)
 	if err := os.WriteFile("test.json", []byte(cfg), 0o600); err != nil || config.LoadConfig("test.json") == nil {
 		t.Fatal("加载测试配置失败", err)
 	}
@@ -63,6 +70,20 @@ func TestMCPTools(t *testing.T) {
 		var name, input string
 		switch step {
 		case 1:
+			if connected.Load() {
+				t.Fatal("构建系统提示词时不应连接 MCP 服务")
+			}
+			msg := call.Prompt[0]
+			text, ok := msg.Content[0].(fantasy.TextPart)
+			if msg.Role != fantasy.MessageRoleSystem || !ok || !strings.Contains(text.Text, `"name":"docs"`) ||
+				!strings.Contains(text.Text, "查询项目文档") {
+				t.Fatal("系统提示词缺少 MCP 服务名称或描述")
+			}
+			for _, value := range []string{"hidden-server", "private-key", ts.URL, "mcp_docs_find"} {
+				if strings.Contains(text.Text, value) {
+					t.Fatalf("系统提示词包含不应暴露的内容 %q", value)
+				}
+			}
 			var names []string
 			for _, tool := range call.Tools {
 				names = append(names, tool.GetName())

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/mcp"
 	"github.com/chail233/Cith/packages/core-go/internal/skills"
 )
 
@@ -17,10 +18,10 @@ var defaultSystemPrompt string
 
 var promptMu sync.Mutex
 
-// buildSystemPrompt 依次组装系统提示词、人格提示词和本轮技能列表。
+// buildSystemPrompt 依次组装系统提示词、人格提示词、技能和 MCP 服务列表。
 func buildSystemPrompt() (string, error) {
 	var parts []string
-	for _, load := range []func() (string, error){loadSystemPrompt, loadPersonnalityPrompt, loadSkillsPrompt} {
+	for _, load := range []func() (string, error){loadSystemPrompt, loadPersonnalityPrompt, loadSkillsPrompt, loadMCPServersPrompt} {
 		prompt, err := load()
 		if err != nil {
 			return "", err
@@ -30,6 +31,18 @@ func buildSystemPrompt() (string, error) {
 		}
 	}
 	return strings.Join(parts, "\n\n"), nil
+}
+
+func loadMCPServersPrompt() (string, error) {
+	servers := mcp.GlobalMCPManager.ListServers()
+	if len(servers) == 0 {
+		return "", nil
+	}
+	data, err := json.Marshal(servers)
+	if err != nil {
+		return "", err
+	}
+	return "## 已启用的 MCP 服务\n需要某项服务时，将服务名作为 search_tools 的 query，获取工具定义后再用 use_tool 调用。\n" + string(data), nil
 }
 
 func loadSkillsPrompt() (string, error) {

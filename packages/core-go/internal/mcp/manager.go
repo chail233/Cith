@@ -9,8 +9,15 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// ServerInfo 只包含可提供给模型的服务信息。
+type ServerInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
 
 // ToolSchema 是发现工具时返回的定义，Name 可直接用于 CallTool
 type ToolSchema struct {
@@ -38,6 +45,25 @@ type MCPManager struct {
 // NewMCPManager 接管客户端，所有会话共享同一组 MCP 连接。
 func NewMCPManager(client *Client) *MCPManager {
 	return &MCPManager{client: client, refreshing: make(chan struct{}, 1)}
+}
+
+// ListServers 按配置顺序列出已启用的服务，不建立连接或查询工具。
+func (m *MCPManager) ListServers() []ServerInfo {
+	cfg := config.Get()
+	if cfg == nil {
+		return nil
+	}
+	servers := make([]ServerInfo, 0, len(cfg.MCPServers))
+	seen := make(map[string]bool)
+	for _, server := range cfg.MCPServers {
+		name := strings.TrimSpace(server.Name)
+		if server.Disabled || name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		servers = append(servers, ServerInfo{Name: name, Description: strings.TrimSpace(server.Description)})
+	}
+	return servers
 }
 
 func (m *MCPManager) ListTools(ctx context.Context) ([]ToolSchema, error) {

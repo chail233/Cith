@@ -9,8 +9,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestListServers(t *testing.T) {
+	manager := NewMCPManager(NewClient())
+	defer manager.Close()
+	loadConfig(t,
+		config.MCPServerConfig{Name: "off", Disabled: true},
+		config.MCPServerConfig{Name: " "},
+		config.MCPServerConfig{Name: " docs ", Description: "项目文档"},
+		config.MCPServerConfig{Name: "docs", Description: "重复配置"},
+		config.MCPServerConfig{Name: "search"},
+	)
+	got := manager.ListServers()
+	if len(got) != 2 || got[0].Name != "docs" || got[0].Description != "项目文档" || got[1].Name != "search" {
+		t.Fatalf("MCP 服务列表错误：%+v", got)
+	}
+	loadConfig(t)
+	if len(manager.ListServers()) != 0 {
+		t.Fatal("重载配置后不应保留已移除的服务")
+	}
+}
 
 func TestMCPManager(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
