@@ -1,11 +1,59 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 )
+
+func TestFirstRunConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if LoadConfig("") != nil {
+		t.Fatal("首次启动应等待用户填写配置")
+	}
+	const path = ".cith/config.json"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.Owner) == 0 || cfg.Models["chat"].Provider == "" {
+		t.Fatal("默认配置模板缺少管理员或聊天模型")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OnebotPort != defaultOnebotPort || cfg.Web.Port != defaultWebPort ||
+		cfg.ToolTimeout != defaultToolTimeout || cfg.ShellGate != defaultShellGate ||
+		cfg.ContextBudgetTokens != defaultContextBudgetTokens || cfg.EnableWechat != defaultEnableWechat ||
+		string(fields["desktopMarkdown"]) != "false" || string(fields["toolOutput"]) != "false" ||
+		string(fields["members"]) != "{}" || string(fields["mcpServers"]) != "[]" {
+		t.Fatalf("模板缺少配置项或默认值错误：%s", data)
+	}
+	cfg.Owner = []string{"42"}
+	cfg.TargetUserID = []string{"42"}
+	chat := cfg.Models["chat"]
+	provider := cfg.Providers[chat.Provider]
+	provider.APIKey = "test-key"
+	cfg.Providers[chat.Provider] = provider
+	chat.Model = "test-model"
+	cfg.Models["chat"] = chat
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("填写必要配置后应通过校验：%v", err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if LoadConfig("") != nil {
+		t.Fatal("损坏的配置应加载失败")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "{" {
+		t.Fatal("不应覆盖已有配置")
+	}
+}
 
 func TestLoadConfig(t *testing.T) {
 	cwd, err := os.Getwd()
@@ -30,7 +78,10 @@ func TestLoadConfig(t *testing.T) {
 		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
 		"models":{"chat":{"provider":"local","model":"test"}},
 		"targetUserId":[],`
-	write("config.json", base+`"owner":["9007199254740993"]}`)
+	if err := os.Mkdir(".cith", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(".cith/config.json", base+`"owner":["9007199254740993"]}`)
 	write("custom.json", base+`"owner":["alice","42"],"enableOnebot":false,"wsPort":0,"toolTimeout":0,"web":{"port":9000}}`)
 	cfg := LoadConfig("custom.json")
 	if cfg == nil || !slices.Equal(cfg.Owner, []string{"alice", "42"}) || cfg.EnableOnebot ||

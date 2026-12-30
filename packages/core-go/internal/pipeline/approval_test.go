@@ -51,7 +51,7 @@ func TestApprovalCommands(t *testing.T) {
 	data := `{"owner":["1"],"targetGroupId":["42"],"targetUserId":["99"],
 		"providers":{"test":{"type":"openai","apiKey":"test"}},
 		"models":{"chat":{"provider":"test","model":"test"}}}`
-	if err := os.WriteFile("config.json", []byte(data), 0600); err != nil || config.LoadConfig("") == nil {
+	if err := os.WriteFile("config.json", []byte(data), 0600); err != nil || config.LoadConfig("config.json") == nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
 	synctest.Test(t, func(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 )
 
 //go:embed default_system.md
@@ -28,13 +30,13 @@ func buildSystemPrompt() (string, error) {
 	return strings.Join(parts, "\n\n"), nil
 }
 
-// loadSystemPrompt 读取当前工作目录的系统提示词，首次使用时写入内置默认内容。
+// loadSystemPrompt 首次使用时写入内置默认提示词。
 func loadSystemPrompt() (string, error) {
-	return loadPrompt("data/system.md", defaultSystemPrompt)
+	return loadPrompt(config.PromptDir+"/system.md", defaultSystemPrompt)
 }
 
 func loadPersonnalityPrompt() (string, error) {
-	return loadPrompt("data/personality.md", "")
+	return loadPrompt(config.PromptDir+"/personality.md", "")
 }
 
 func loadPrompt(path, defaultPrompt string) (string, error) {
@@ -45,7 +47,7 @@ func loadPrompt(path, defaultPrompt string) (string, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return string(data), err
 	}
-	if err := os.MkdirAll("data", 0o755); err != nil {
+	if err := os.MkdirAll(config.PromptDir, 0o700); err != nil {
 		return "", err
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)

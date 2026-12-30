@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -12,12 +13,15 @@ import (
 )
 
 const (
-	defaultConfigPath                 = "config.json"
+	RootDir           = ".cith"
+	PromptDir         = RootDir + "/prompt"
+	DefaultConfigPath = RootDir + "/config.json"
+
 	defaultOnebotPort                 = 2365
 	defaultDesktopPort                = 2147
 	defaultEnableOnebot               = true
 	defaultEnableWechat               = true
-	defaultWechatStorageDir           = ".wechatbot"
+	defaultWechatStorageDir           = RootDir + "/.wechatbot"
 	defaultWebPort                    = 2145
 	defaultWebPath                    = "/api/v1/ws"
 	defaultWebLogBufferSize           = 1000
@@ -75,7 +79,7 @@ type Config struct {
 // ProviderConfig 描述一套可供多个模型共用的连接配置。
 type ProviderConfig struct {
 	Type    string `json:"type"`
-	BaseURL string `json:"baseUrl,omitempty"`
+	BaseURL string `json:"baseUrl"`
 	APIKey  string `json:"apiKey,omitempty"`
 }
 
@@ -114,15 +118,46 @@ func Get() *Config {
 // LoadConfig 校验成功后原子替换配置，失败时返回 nil 并保留原配置。
 func LoadConfig(path string) *Config {
 	if path == "" {
-		path = defaultConfigPath
+		path = DefaultConfigPath
 	}
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) && path == DefaultConfigPath {
+		if err := createConfigTemplate(); err != nil {
+			slog.Error("创建配置模板失败", "文件", path, "错误", err)
+		} else {
+			slog.Info("已创建配置模板，请填写配置后重新启动", "文件", path)
+		}
+		return nil
+	}
 	if err != nil {
 		slog.Error("读取配置文件失败", "错误", err)
 		return nil
 	}
 
-	cfg := &Config{
+	cfg := newDefaultConfig()
+	if err := json.Unmarshal(data, cfg); err != nil {
+		slog.Error("解析配置文件失败", "文件", path, "错误", err)
+		return nil
+	}
+	if err := cfg.validate(); err != nil {
+		slog.Error("配置检查失败", "文件", path, "错误", err)
+		return nil
+	}
+	if cfg.EnableOnebot && !configured(cfg.SelfId) {
+		slog.Warn("未配置 selfId，请检查机器人 QQ 号")
+	}
+	if !configured(cfg.Token) || len(cfg.Token) < 8 {
+		slog.Warn("接入令牌 token 未配置或过短")
+	}
+	if !configured(cfg.Web.Token) || len(cfg.Web.Token) < 8 {
+		slog.Warn("面板令牌 web.token 未配置或过短")
+	}
+	current.Store(cfg)
+	return cfg
+}
+
+func newDefaultConfig() *Config {
+	return &Config{
 		OnebotPort:       defaultOnebotPort,
 		DesktopPort:      defaultDesktopPort,
 		EnableOnebot:     defaultEnableOnebot,
@@ -148,25 +183,32 @@ func LoadConfig(path string) *Config {
 		EnableLongTermMemory:       defaultEnableLongTermMemory,
 		ShellGate:                  defaultShellGate,
 	}
-	if err := json.Unmarshal(data, cfg); err != nil {
-		slog.Error("解析配置文件失败", "文件", path, "错误", err)
-		return nil
+}
+
+func createConfigTemplate() error {
+	if err := os.MkdirAll(RootDir, 0o700); err != nil {
+		return err
 	}
-	if err := cfg.validate(); err != nil {
-		slog.Error("配置检查失败", "文件", path, "错误", err)
-		return nil
+	file, err := os.OpenFile(DefaultConfigPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
 	}
-	if cfg.EnableOnebot && !configured(cfg.SelfId) {
-		slog.Warn("未配置 selfId，请检查机器人 QQ 号")
+	cfg := newDefaultConfig()
+	cfg.SelfId = "your_bot_id"
+	cfg.Owner = []string{"your_owner_id"}
+	cfg.Token = "your_onebot_token"
+	cfg.Web.Token = "your_web_token"
+	cfg.Providers = map[string]ProviderConfig{
+		"openai": {Type: "openai", APIKey: "your_api_key"},
 	}
-	if !configured(cfg.Token) || len(cfg.Token) < 8 {
-		slog.Warn("接入令牌 token 未配置或过短")
+	cfg.Models = map[string]ModelConfig{
+		"chat": {Provider: "openai", Model: "your_model"},
 	}
-	if !configured(cfg.Web.Token) || len(cfg.Web.Token) < 8 {
-		slog.Warn("面板令牌 web.token 未配置或过短")
-	}
-	current.Store(cfg)
-	return cfg
+	cfg.MCPServers = []MCPServerConfig{}
+
+	encoder := json.NewEncoder(file)
+	encoder.SetIndent("", "  ")
+	return errors.Join(encoder.Encode(cfg), file.Close())
 }
 
 func configured(value string) bool {

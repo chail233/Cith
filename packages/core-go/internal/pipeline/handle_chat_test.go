@@ -72,7 +72,7 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 		if err := os.WriteFile("config.json", []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if config.LoadConfig("") == nil {
+		if config.LoadConfig("config.json") == nil {
 			t.Fatal("加载测试配置失败")
 		}
 	}

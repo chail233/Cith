@@ -152,7 +152,8 @@ func TestCoreSystem(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	modelURL, finished, summarized := startTestModel(t, ctx)
-	conn := startCore(t, ctx, modelURL)
+	dir := t.TempDir()
+	conn := startCore(t, ctx, modelURL, dir)
 	defer conn.CloseNow()
 
 	for _, tc := range []struct {
@@ -201,15 +202,24 @@ func TestCoreSystem(t *testing.T) {
 			}
 		}
 	}
+	for _, name := range []string{"system.md", "personality.md"} {
+		if _, err := os.Stat(filepath.Join(dir, ".cith", "prompt", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"data", ".cith/data", ".cith/config.json"} {
+		if _, err := os.Stat(filepath.Join(dir, path)); !os.IsNotExist(err) {
+			t.Errorf("指定配置启动时不应创建 %s", path)
+		}
+	}
 }
 
 func writeToolCall(w http.ResponseWriter, id, name, args string) {
 	fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", id, name, args)
 }
 
-func startCore(t *testing.T, ctx context.Context, modelURL string) *websocket.Conn {
+func startCore(t *testing.T, ctx context.Context, modelURL, dir string) *websocket.Conn {
 	t.Helper()
-	dir := t.TempDir()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

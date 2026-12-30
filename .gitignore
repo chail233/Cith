@@ -1,4 +1,5 @@
 # 用户配置层（含真实密钥，不入库；生产可放仓库外并用 CITH_CONFIG 指向）
+.cith/
 /packages/core/config.json
 /packages/core/config.json.tmp
 

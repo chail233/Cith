@@ -41,7 +41,7 @@ func loadAgentConfig(t *testing.T, provider config.ProviderConfig) {
 	if err := os.WriteFile("config.json", data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if config.LoadConfig("") == nil {
+	if config.LoadConfig("config.json") == nil {
 		t.Fatal("加载 Agent 测试配置失败")
 	}
 }
