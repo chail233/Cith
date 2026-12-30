@@ -96,10 +96,7 @@ func TestClient(t *testing.T) {
 	loadConfig(t, servers...)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	client, err := Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := NewClient()
 	defer client.Close()
 	tools, err := client.ListTools(ctx)
 	if err != nil {
@@ -165,31 +162,29 @@ func TestRejectCrossOrigin(t *testing.T) {
 		Headers: map[string]string{"Authorization": "Bearer test"}})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if c, err := Connect(ctx); err == nil {
-		c.Close()
+	client := NewClient()
+	defer client.Close()
+	if _, err := client.ListTools(ctx); err == nil {
 		t.Fatal("不应连接跨源消息地址")
 	} else if ctx.Err() != nil {
 		t.Fatal("应立即拒绝跨源请求")
 	}
 }
 
-func TestConnect(t *testing.T) {
+func TestLazyConnect(t *testing.T) {
+	client := NewClient()
+	defer client.Close()
 	loadConfig(t, config.MCPServerConfig{Name: "off", Disabled: true})
-	client, err := Connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
 	if tools, err := client.ListTools(t.Context()); err != nil || len(tools) != 0 {
 		t.Fatal("没有启用的服务时应返回空客户端", err)
 	}
-	client.Close()
 	loadConfig(t, config.MCPServerConfig{Name: "bad", Transport: "unknown"})
-	if _, err := Connect(t.Context()); err == nil {
+	if _, err := client.ListTools(t.Context()); err == nil {
 		t.Fatal("全部连接失败时应返回错误")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Connect(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := client.ListTools(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("应尊重调用方取消：%v", err)
 	}
 }
@@ -210,10 +205,7 @@ func TestListToolsRefresh(t *testing.T) {
 	server := serveMCP(t, first)
 	replacement := serveMCP(t, testServer("second"))
 	loadConfig(t)
-	client, err := Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := NewClient()
 	defer client.Close()
 	check := func(n int) {
 		t.Helper()
@@ -268,11 +260,14 @@ func TestListToolsRetry(t *testing.T) {
 	loadConfig(t, cfg)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	client, err := Connect(ctx)
-	if err != nil {
+	client := NewClient()
+	defer client.Close()
+	if handshakes.Load() != 0 {
+		t.Fatal("创建客户端时不应发起握手")
+	}
+	if _, err := client.ListTools(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
 	initial := handshakes.Load()
 	loadConfig(t, cfg)
 	if tools, err := client.ListTools(ctx); err != nil || len(tools) != 2 || initial == 0 || handshakes.Load() != initial {
@@ -303,11 +298,11 @@ func TestRemoveDuringCall(t *testing.T) {
 	loadConfig(t, serveMCP(t, server))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	client, err := Connect(ctx)
-	if err != nil {
+	client := NewClient()
+	defer client.Close()
+	if _, err := client.ListTools(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
 	done := make(chan error, 1)
 	go func() {
 		res, err := client.CallTool(ctx, "remote", "wait", nil)

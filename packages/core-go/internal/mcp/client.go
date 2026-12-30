@@ -31,21 +31,13 @@ type connection struct {
 	active  int // 受 Client.mu 保护，退役连接等最后一次调用完成后关闭。
 }
 
-// Connect 只建立连接，首次列举工具时再查询各个服务
-func Connect(ctx context.Context) (*Client, error) {
-	c := &Client{refreshing: make(chan struct{}, 1), sessions: make(map[string]*connection)}
-	if _, err := c.refresh(ctx, false); err != nil {
-		return nil, err
-	}
-	return c, nil
+// NewClient 只初始化内部状态，首次调用 ListTools 时才读取配置并连接服务
+func NewClient() *Client {
+	return &Client{refreshing: make(chan struct{}, 1), sessions: make(map[string]*connection)}
 }
 
 // ListTools 按当前内存配置同步连接，并按配置顺序合并各服务的工具列表
 func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
-	return c.refresh(ctx, true)
-}
-
-func (c *Client) refresh(ctx context.Context, list bool) ([]Tool, error) {
 	if c.refreshing == nil {
 		return nil, errors.New("MCP 客户端未初始化")
 	}
@@ -94,7 +86,7 @@ func (c *Client) refresh(ctx context.Context, list bool) ([]Tool, error) {
 			if r.conn == nil || !reflect.DeepEqual(r.conn.server, server) {
 				r.conn, r.err = connectServer(ctx, server)
 			}
-			if list && r.err == nil {
+			if r.err == nil {
 				r.tools, r.err = r.conn.listTools(ctx)
 			}
 		})
