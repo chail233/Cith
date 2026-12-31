@@ -56,6 +56,15 @@ func Ready() bool {
 	return store.db != nil
 }
 
+func ExportHTML(ctx context.Context, path string) error {
+	store.RLock()
+	defer store.RUnlock()
+	if store.db == nil {
+		return ErrNotReady
+	}
+	return gomory.ExportHTML(ctx, dataDir, path)
+}
+
 // Close 等待进行中的读写结束，再停止自动遗忘并关闭数据库。
 func Close() error {
 	store.Lock()

@@ -1,7 +1,10 @@
 package onebot
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/agent/tools"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/memory"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -52,6 +58,9 @@ func TestHelpReply(t *testing.T) {
 		input, kind, user, group, want string
 	}{
 		{`{"post_type":"message","message_type":"private","user_id":42,"message":"#help"}`, "private", "42", "", "#help"},
+		{`{"post_type":"message","message_type":"private","user_id":1,"message":"#help"}`, "private", "1", "", "#memory-graph"},
+		{`{"post_type":"message","message_type":"private","user_id":42,"message":"#memory-graph"}`, "private", "42", "", "无权限"},
+		{`{"post_type":"message","message_type":"private","user_id":1,"message":"#memory-graph"}`, "private", "1", "", "长期记忆未启用"},
 		{`{"post_type":"message","message_type":"group","user_id":42,"group_id":123,"message":[
 			{"type":"at","data":{"qq":"1234"}},
 			{"type":"text","data":{"text":"  #he"}},
@@ -83,6 +92,107 @@ func TestHelpReply(t *testing.T) {
 		}
 		if text, _ := p.Message[0].Data["text"].(string); !strings.Contains(text, tc.want) {
 			t.Fatalf("回复 %q 缺少 %q", text, tc.want)
+		}
+	}
+}
+
+func TestModelSendLocalFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("test.txt", []byte("文件内容"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := newTestServer(t, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	defer httpServer.Close()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	// 等待服务器完成连接注册。
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"post_type":"message","message_type":"private","user_id":1,"message":"#help"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tool := tools.NewSendMessageTool(server, adapter.Space{From: "user", ID: "1"})
+	for _, source := range []string{"missing.txt", "test.txt", filepath.Join(dir, "test.txt")} {
+		input, _ := json.Marshal(source)
+		res, err := tool.Run(ctx, fantasy.ToolCall{Name: "send_message", Input: fmt.Sprintf(`{"segments":[{"type":"text","data":{"text":"附件"}},{"type":"file","data":{"media":{"localPath":%s}}}]}`, input)})
+		wantError := source == "missing.txt"
+		if err != nil || res.IsError != wantError {
+			t.Fatalf("发送 %s 结果错误: %+v %v", source, res, err)
+		}
+		if wantError {
+			continue
+		}
+		var reply struct {
+			Params struct{ Message []adapter.MessageSegment }
+		}
+		if err := wsjson.Read(ctx, conn, &reply); err != nil {
+			t.Fatal(err)
+		}
+		msg := reply.Params.Message
+		if len(msg) != 2 || msg[0].Data["text"] != "附件" || msg[1].Data["name"] != "test.txt" || msg[1].Data["file"] != "base64://"+base64.StdEncoding.EncodeToString([]byte("文件内容")) || msg[1].Data["media"] != nil {
+			t.Fatal("OneBot 应保持消息顺序，文件段只包含文件名和编码后的内容")
+		}
+	}
+}
+
+func TestMemoryGraphCommand(t *testing.T) {
+	t.Chdir(t.TempDir())
+	server := newTestServer(t, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := memory.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer memory.Close()
+	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	defer httpServer.Close()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(8 << 20)
+	for _, input := range []string{
+		`{"post_type":"message","message_type":"group","user_id":1,"group_id":123,"message":"#memory-graph"}`,
+		`{"post_type":"message","message_type":"private","user_id":1,"message":"#memory-graph"}`,
+	} {
+		if err := conn.Write(ctx, websocket.MessageText, []byte(input)); err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Action string
+			Params struct {
+				Kind    string `json:"message_type"`
+				User    string `json:"user_id"`
+				Group   string `json:"group_id"`
+				Message []struct {
+					Type string
+					Data struct{ Name, File string }
+				}
+			}
+		}
+		if err := wsjson.Read(ctx, conn, &reply); err != nil {
+			t.Fatal(err)
+		}
+		p := reply.Params
+		if reply.Action != "send_msg" || p.Kind != "private" || p.User != "1" || p.Group != "" {
+			t.Fatal("图谱只能私发给发起指令的管理员")
+		}
+		if len(p.Message) != 1 || p.Message[0].Type != "file" || p.Message[0].Data.Name != "memory-graph.html" {
+			t.Fatal("未收到图谱文件")
+		}
+		payload, ok := strings.CutPrefix(p.Message[0].Data.File, "base64://")
+		html, err := base64.StdEncoding.DecodeString(payload)
+		if !ok || err != nil || !bytes.Contains(html, []byte("知识图谱")) || !bytes.Contains(html, []byte(`"nodes":[]`)) {
+			t.Fatal("文件应为当前空记忆库的离线 HTML 图谱")
 		}
 	}
 }

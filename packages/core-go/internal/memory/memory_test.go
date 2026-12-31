@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,6 +94,18 @@ func TestMemory(t *testing.T) {
 			}
 			if calls.Load() != 2 {
 				t.Fatal("应分别调用抽取与更新模型")
+			}
+			graphPath := filepath.Join(t.TempDir(), "graph.html")
+			if err := ExportHTML(ctx, graphPath); err != nil {
+				t.Fatal(err)
+			}
+			graph, err := os.ReadFile(graphPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(graph, []byte(`"entity":"小林"`)) || !bytes.Contains(graph, []byte(`"relation":"使用"`)) ||
+				bytes.Contains(graph, []byte(history)) || calls.Load() != 2 {
+				t.Fatal("图谱应包含实体和关系，不包含来源原文，也不调用模型")
 			}
 			got, err := Query(ctx, []QueryInput{{Subject: " 小林 "}})
 			if err != nil || len(got.Memories) != 1 {

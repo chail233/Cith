@@ -57,7 +57,7 @@ func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSe
 	if conn == nil {
 		return fmt.Errorf("OneBot 未连接")
 	}
-	params := map[string]any{"message": message}
+	params := map[string]any{}
 	switch space.From {
 	case "user":
 		params["message_type"] = "private"
@@ -68,6 +68,11 @@ func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSe
 	default:
 		return fmt.Errorf("未知的 OneBot 会话类型 %q", space.From)
 	}
+	segments, err := replySegments(message)
+	if err != nil {
+		return err
+	}
+	params["message"] = segments
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return wsjson.Write(ctx, conn, map[string]any{"action": "send_msg", "params": params})

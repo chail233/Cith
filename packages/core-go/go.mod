@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	charm.land/fantasy v0.48.6
 	github.com/chail233/agent-command-guard v0.0.0-20261228090548-f45c0df20ab6
-	github.com/chail233/gomory v1.3.1
+	github.com/chail233/gomory v1.3.2
 	github.com/charmbracelet/openai-go v0.0.0-20260921175203-216db9e71b83
 	github.com/coder/websocket v1.8.17
 	github.com/goccy/go-yaml v1.19.2
