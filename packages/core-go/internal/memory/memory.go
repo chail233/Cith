@@ -50,6 +50,12 @@ func Start(ctx context.Context) error {
 	return nil
 }
 
+func Ready() bool {
+	store.RLock()
+	defer store.RUnlock()
+	return store.db != nil
+}
+
 // Close 等待进行中的读写结束，再停止自动遗忘并关闭数据库。
 func Close() error {
 	store.Lock()

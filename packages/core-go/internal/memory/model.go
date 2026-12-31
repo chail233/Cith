@@ -18,6 +18,9 @@ type completer struct {
 func (c completer) CompleteMessages(ctx context.Context, messages []gomory.Message) (string, error) {
 	prompt := make(fantasy.Prompt, 0, len(messages))
 	for _, m := range messages {
+		if m.Role == "system" {
+			m.Content += "\n会话摘要由助手以第一人称撰写。「我」是助手的固定实体名，指代明确。提取和更新事实时保留名称「我」，类型为 Person。其他参与者按姓名或账号区分，不与「我」合并。"
+		}
 		prompt = append(prompt, fantasy.Message{
 			Role:    fantasy.MessageRole(m.Role),
 			Content: []fantasy.MessagePart{fantasy.TextPart{Text: m.Content}},

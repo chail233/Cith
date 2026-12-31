@@ -31,8 +31,13 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 			Model      string
 			Stream     bool
 			ToolChoice json.RawMessage `json:"tool_choice"`
-			Tools      []struct{ Function struct{ Name string } }
-			Messages   []struct {
+			Tools      []struct {
+				Function struct {
+					Name       string
+					Parameters json.RawMessage
+				}
+			}
+			Messages []struct {
 				Role       string
 				Content    json.RawMessage
 				ToolCallID string `json:"tool_call_id"`
@@ -67,6 +72,21 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 			return
 		}
 
+		hasMemory := false
+		for _, tool := range req.Tools {
+			if tool.Function.Name == "get_memory" {
+				hasMemory = true
+				for _, key := range []string{"queries", "subject", "relation", "object"} {
+					if !bytes.Contains(tool.Function.Parameters, []byte(`"`+key+`"`)) {
+						t.Errorf("get_memory 参数缺少 %s，实际为 %s", key, tool.Function.Parameters)
+					}
+				}
+				break
+			}
+		}
+		if !hasMemory {
+			t.Error("长期记忆启动后聊天模型缺少 get_memory")
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if last.Role == "tool" {
 			if len(req.Messages) < 2 || len(req.Messages[len(req.Messages)-2].ToolCalls) != 1 {
@@ -204,7 +224,7 @@ func TestCoreSystem(t *testing.T) {
 		}
 	}
 	checkModelUsage(t, ctx, dir)
-	for _, name := range []string{"prompt/system.md", "prompt/personality.md", "skills/skill-manager/SKILL.md"} {
+	for _, name := range []string{"prompt/system.md", "prompt/personality.md", "skills/skill-manager/SKILL.md", "gomory/gomory.db"} {
 		if _, err := os.Stat(filepath.Join(dir, ".cith", name)); err != nil {
 			t.Fatal(err)
 		}

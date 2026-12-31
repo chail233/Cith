@@ -8,6 +8,7 @@ import (
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/memory"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 	"github.com/chail233/Cith/packages/core-go/internal/skills"
@@ -33,6 +34,15 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if err := memory.Start(ctx); err != nil {
+		slog.Warn("启动长期记忆失败，将继续运行", "错误", err)
+	} else {
+		defer func() {
+			if err := memory.Close(); err != nil {
+				slog.Warn("关闭长期记忆失败", "错误", err)
+			}
+		}()
+	}
 	go vision.RunCleanup(ctx, session.GlobalSessionManager.ImageReferences)
 
 	pipe := pipeline.NewPipeline()
