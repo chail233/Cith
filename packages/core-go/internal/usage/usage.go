@@ -14,6 +14,7 @@ const (
 	Chat    Purpose = "chat"
 	Vision  Purpose = "vision"
 	Summary Purpose = "summary"
+	Gomory  Purpose = "gomory"
 )
 
 type Tokens struct {
@@ -48,8 +49,11 @@ func Start(sessionID string, purpose Purpose) Request {
 		return Request{}
 	}
 	role := "chat"
-	if purpose == Vision {
+	switch purpose {
+	case Vision:
 		role = "vision"
+	case Gomory:
+		role = cfg.GomoryModelRole()
 	}
 	spec := cfg.Models[role]
 	return Request{

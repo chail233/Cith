@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/chail233/gomory"
 )
 
 const (
@@ -72,7 +74,8 @@ type Config struct {
 	EnableSessionSnapshot      bool `json:"enableSessionSnapshot"`
 	NotesMaxCount              int  `json:"notesMaxCount"`
 
-	EnableLongTermMemory bool `json:"enableLongTermMemory"`
+	EnableLongTermMemory bool                `json:"enableLongTermMemory"`
+	Gomory               gomory.GomoryConfig `json:"gomory"`
 
 	ShellGate  string            `json:"shellGate"`
 	MCPServers []MCPServerConfig `json:"mcpServers"`
@@ -90,6 +93,14 @@ type ModelConfig struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	Vision   bool   `json:"vision"` // 聊天模型能否直接接收图片
+}
+
+// GomoryModelRole 在未指定独立记忆模型时复用聊天模型。
+func (cfg *Config) GomoryModelRole() string {
+	if _, ok := cfg.Models["gomory"]; ok {
+		return "gomory"
+	}
+	return "chat"
 }
 
 // IsTarget 供适配器下载附件前和管线分发时共用。
@@ -195,6 +206,7 @@ func newDefaultConfig() *Config {
 		EnableSessionSnapshot:      defaultEnableSessionSnapshot,
 		NotesMaxCount:              defaultNotesMaxCount,
 		EnableLongTermMemory:       defaultEnableLongTermMemory,
+		Gomory:                     gomory.DefaultGomoryConfig(),
 		ShellGate:                  defaultShellGate,
 	}
 }
