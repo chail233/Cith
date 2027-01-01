@@ -45,14 +45,14 @@ func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 			return "下一轮摘要"
 		}})
 		s.AppendMessage(fantasy.NewUserMessage("首条消息"), fantasy.NewUserMessage("第二条消息"))
-		s.MaybeSummarize("系统提示")
+		s.MaybeSummarize("系统提示", nil)
 		synctest.Wait()
 		if calls != 0 {
 			t.Fatal("未超过阈值时不应请求摘要")
 		}
 		recent := strings.Repeat("新", config.Get().ChatSummaryThresholdTokens)
 		s.AppendMessage(fantasy.NewUserMessage(recent))
-		s.MaybeSummarize("系统提示")
+		s.MaybeSummarize("系统提示", nil)
 		synctest.Wait()
 		messages := s.GetMessage()
 		if calls != 1 || s.Summary != "旧摘要" || len(messages) != 2 {
@@ -60,7 +60,7 @@ func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 		}
 		checkLastUserMessage(t, messages[:1], recent)
 		checkLastUserMessage(t, messages, "总结期间的新消息")
-		s.MaybeSummarize("系统提示")
+		s.MaybeSummarize("系统提示", nil)
 		synctest.Wait()
 		if calls != 2 || s.Summary != "下一轮摘要" || len(s.GetMessage()) != 1 {
 			t.Fatal("空摘要后仍应能总结后续历史")
@@ -75,7 +75,7 @@ func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
 		s.Summary = "旧摘要"
 		s.Agent = fantasy.NewAgent(summaryModel{err: context.DeadlineExceeded})
 		s.AppendMessage(fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)), fantasy.NewUserMessage("近期消息"))
-		s.MaybeSummarize("系统提示")
+		s.MaybeSummarize("系统提示", nil)
 		synctest.Wait()
 		if s.Summary != "旧摘要" || len(s.GetMessage()) != 1 {
 			t.Fatal("超时应保留旧摘要并丢弃待总结的前缀")
@@ -125,7 +125,7 @@ func TestRunBackgroundSummary(t *testing.T) {
 		if _, err := Dispatch(t.Context(), s, userEvent("近期消息", true)); err != nil {
 			t.Fatal(err)
 		}
-		s.MaybeSummarize("系统提示")
+		s.MaybeSummarize("系统提示", nil)
 		synctest.Wait()
 		if calls != 1 || s.Running || len(s.GetMessage()) != 6 {
 			t.Fatal("后台摘要应只启动一次，完成前应保留历史并释放会话")

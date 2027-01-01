@@ -66,12 +66,22 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 			}
 		}
 		if !req.Stream {
-			if len(req.Tools) != 0 || !strings.Contains(history.String(), "记住青竹") ||
-				!strings.Contains(history.String(), "已记住") || strings.Contains(history.String(), "还记得吗") ||
-				last.Role != "user" || !strings.Contains(content, "后台摘要") {
-				t.Error("摘要应只包含第一轮对话和回复，不应携带聊天工具")
+			if !strings.Contains(history.String(), "记住青竹") ||
+				!strings.Contains(history.String(), "已记住") || strings.Contains(history.String(), "还记得吗") {
+				t.Error("摘要应只包含第一轮对话和回复")
 			}
 			w.Header().Set("Content-Type", "application/json")
+			if last.Role == "user" {
+				if len(req.Tools) != 1 || req.Tools[0].Function.Name != "manage_notes" ||
+					!strings.Contains(content, "后台摘要") || !strings.Contains(content, "manage_notes") {
+					t.Error("摘要第一步应只允许管理笔记")
+				}
+				fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"note-1","type":"function","function":{"name":"manage_notes","arguments":"{\"action\":\"add\",\"content\":\"我会核对每条回执。\"}"}}]},"finish_reason":"tool_calls"}]}`)
+				return
+			}
+			if last.Role != "tool" || last.ToolCallID != "note-1" || !strings.Contains(content, "已处理笔记") || len(req.Tools) != 0 {
+				t.Error("笔记回执应配对，生成最终摘要时应禁用工具")
+			}
 			fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"用户选择了青竹"},"finish_reason":"stop"}],"usage":{"prompt_tokens":40,"completion_tokens":5,"total_tokens":45}}`)
 			select {
 			case summarized <- struct{}{}:
@@ -82,6 +92,9 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 
 		hasMemory := false
 		for _, tool := range req.Tools {
+			if tool.Function.Name == "manage_notes" {
+				t.Error("普通聊天不应暴露笔记维护工具")
+			}
 			if tool.Function.Name == "get_memory" {
 				hasMemory = true
 				for _, key := range []string{"queries", "subject", "relation", "object"} {
@@ -89,7 +102,6 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 						t.Errorf("get_memory 参数缺少 %s，实际为 %s", key, tool.Function.Parameters)
 					}
 				}
-				break
 			}
 		}
 		if !hasMemory {
@@ -150,6 +162,9 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 			}
 			reply = "青竹"
 		case "3":
+			if !strings.Contains(string(req.Messages[0].Content), "我会核对每条回执。") {
+				t.Error("新会话系统提示词没有读到全局笔记")
+			}
 			if strings.Contains(history.String(), "青竹") || strings.Contains(history.String(), "还记得吗") {
 				t.Error("另一个群收到了前一个群的历史或摘要")
 			}

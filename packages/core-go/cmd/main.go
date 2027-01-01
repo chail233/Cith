@@ -10,6 +10,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
+	"github.com/chail233/Cith/packages/core-go/internal/notes"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
 	"github.com/chail233/Cith/packages/core-go/internal/scheduler"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
@@ -32,6 +33,9 @@ func main() {
 	}
 	if config.LoadConfig(*configPath) == nil {
 		os.Exit(1)
+	}
+	if err := notes.GlobalManager.Load(config.RootDir+"/notes.json", config.Get().NotesMaxCount); err != nil {
+		slog.Warn("加载全局笔记失败，本次运行停用笔记", "错误", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

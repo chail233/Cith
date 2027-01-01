@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chail233/Cith/packages/core-go/internal/notes"
 )
 
 func TestSkillPrompt(t *testing.T) {
 	t.Chdir(t.TempDir())
 	prompt := func() string {
 		t.Helper()
-		got, err := buildSystemPrompt()
+		got, err := buildSystemPrompt(notes.Snapshot{})
 		if err != nil {
 			t.Fatal(err)
 		}

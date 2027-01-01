@@ -10,6 +10,7 @@ import (
 
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/mcp"
+	"github.com/chail233/Cith/packages/core-go/internal/notes"
 	"github.com/chail233/Cith/packages/core-go/internal/skills"
 )
 
@@ -18,8 +19,8 @@ var defaultSystemPrompt string
 
 var promptMu sync.Mutex
 
-// buildSystemPrompt 依次组装系统提示词、人格提示词、技能和 MCP 服务列表。
-func buildSystemPrompt() (string, error) {
+// 本轮聊天和后台摘要共用一份笔记快照，动态内容放在稳定前缀之后。
+func buildSystemPrompt(view notes.Snapshot) (string, error) {
 	var parts []string
 	for _, load := range []func() (string, error){loadSystemPrompt, loadPersonnalityPrompt, loadSkillsPrompt, loadMCPServersPrompt} {
 		prompt, err := load()
@@ -29,6 +30,9 @@ func buildSystemPrompt() (string, error) {
 		if strings.TrimSpace(prompt) != "" {
 			parts = append(parts, strings.Trim(prompt, "\r\n"))
 		}
+	}
+	if prompt := view.Prompt(); prompt != "" {
+		parts = append(parts, prompt)
 	}
 	return strings.Join(parts, "\n\n"), nil
 }

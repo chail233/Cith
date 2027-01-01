@@ -11,6 +11,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
+	"github.com/chail233/Cith/packages/core-go/internal/notes"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 	"github.com/chail233/Cith/packages/core-go/internal/usage"
 )
@@ -59,7 +60,8 @@ func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.
 
 func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) {
 	s.MsgCountWithoutReply.Store(0)
-	prompt, err := buildSystemPrompt()
+	view := notes.GlobalManager.Snapshot()
+	prompt, err := buildSystemPrompt(view)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +203,7 @@ func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) 
 			}
 		}
 	}
-	s.MaybeSummarize(prompt)
+	s.MaybeSummarize(prompt, buildNotesTool(view))
 	return result, nil
 }
 

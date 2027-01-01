@@ -5,8 +5,16 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/tools"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
+	"github.com/chail233/Cith/packages/core-go/internal/notes"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
+
+func buildNotesTool(view notes.Snapshot) fantasy.AgentTool {
+	if !view.Enabled() {
+		return nil
+	}
+	return executor.Wrap(tools.NewManageNotesTool(view), executor.PolicyTrusted, executor.ModeSync)
+}
 
 func buildTools(s *session.Session) []fantasy.AgentTool {
 	list := []fantasy.AgentTool{
