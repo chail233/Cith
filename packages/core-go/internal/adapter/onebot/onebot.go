@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,10 +32,32 @@ type Server struct {
 	pipeline adapter.Pipeline
 	occupied atomic.Bool
 	conn     atomic.Pointer[websocket.Conn]
+	readyMu  sync.Mutex
+	ready    chan struct{}
 }
 
 func NewServer(pipeline adapter.Pipeline) *Server {
 	return &Server{pipeline: pipeline}
+}
+
+// WaitConnected 让主动唤醒等待客户端连接，多个等待者共用一次连接通知。
+func (server *Server) WaitConnected(ctx context.Context) error {
+	server.readyMu.Lock()
+	if server.conn.Load() != nil {
+		server.readyMu.Unlock()
+		return nil
+	}
+	if server.ready == nil {
+		server.ready = make(chan struct{})
+	}
+	ready := server.ready
+	server.readyMu.Unlock()
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (server *Server) Start() error {
@@ -123,6 +146,12 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 	defer connection.CloseNow()
 	server.conn.Store(connection)
 	defer server.conn.Store(nil)
+	server.readyMu.Lock()
+	if server.ready != nil {
+		close(server.ready)
+		server.ready = nil
+	}
+	server.readyMu.Unlock()
 	ctx := r.Context()
 	slog.Info("OneBot 客户端已连接")
 

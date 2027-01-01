@@ -11,6 +11,7 @@ import (
 func buildTools(s *session.Session) []fantasy.AgentTool {
 	list := []fantasy.AgentTool{
 		executor.Wrap(tools.NewSendMessageTool(s.Adapter, s.Space), executor.PolicyTrusted, executor.ModeSync),
+		executor.Wrap(tools.NewScheduleTool(s.Space), executor.PolicyTrusted, executor.ModeSync),
 		executor.Wrap(tools.NewRunShellTool(), executor.PolicyShell, executor.ModeAuto),
 		executor.Wrap(tools.NewViewImageTool(s.Space), executor.PolicyTrusted, executor.ModeAuto),
 		executor.Wrap(tools.NewSearchTools(), executor.PolicyTrusted, executor.ModeAuto),

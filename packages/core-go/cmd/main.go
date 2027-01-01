@@ -11,6 +11,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
+	"github.com/chail233/Cith/packages/core-go/internal/scheduler"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 	"github.com/chail233/Cith/packages/core-go/internal/skills"
 	"github.com/chail233/Cith/packages/core-go/internal/vision"
@@ -50,5 +51,8 @@ func main() {
 	onebotAdapter := onebot.NewServer(pipe)
 	adapter.Register(onebot.Channel, onebotAdapter)
 	defer adapter.Unregister(onebot.Channel)
+	if err := scheduler.GlobalScheduler.Start(ctx, onFire); err != nil {
+		slog.Warn("启动定时调度器失败，将继续运行", "错误", err)
+	}
 	_ = onebotAdapter.Start()
 }
