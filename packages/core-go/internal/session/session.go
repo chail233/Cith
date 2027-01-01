@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"net/url"
 	"slices"
 	"sync"
@@ -13,8 +14,10 @@ import (
 )
 
 type Session struct {
+	lifetime     context.Context
 	msgLock      sync.Mutex
 	saveMu       sync.Mutex
+	summaryWG    sync.WaitGroup
 	snapshotPath string
 
 	ID                   string
@@ -29,6 +32,14 @@ type Session struct {
 	Running              bool
 	NeedReply            bool
 	Agent                fantasy.Agent
+}
+
+// Lifetime 供后台回调和摘要使用。单次 Run 结束不影响它，服务退出时统一取消。
+func (s *Session) Lifetime() context.Context {
+	if s.lifetime == nil {
+		return context.Background()
+	}
+	return s.lifetime
 }
 
 // NewSession 使用 channel:from:id#conversationId 标识会话，转义字段中的分隔符。

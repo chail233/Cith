@@ -1,15 +1,19 @@
 package adapter
 
-import "charm.land/fantasy"
+import (
+	"context"
+
+	"charm.land/fantasy"
+)
 
 type Adapter interface {
-	Start() error
+	Start(context.Context) error
 	Capabilities() fantasy.ToolInfo
 	SendReply(space Space, message []MessageSegment) error
 }
 
 type Pipeline interface {
-	Run(event NormalEvent)
+	Run(context.Context, NormalEvent)
 }
 
 // NormalEvent 是适配器归一化后传给 buildContext 的事件。

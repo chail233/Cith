@@ -100,7 +100,7 @@ func TestApprovalCommands(t *testing.T) {
 		}
 		pipe := NewPipeline()
 		send := func(space adapter.Space, userID, text string) {
-			pipe.Run(adapter.NormalEvent{Adapter: a, Space: space, UserID: userID,
+			pipe.Run(t.Context(), adapter.NormalEvent{Adapter: a, Space: space, UserID: userID,
 				Message: []adapter.MessageSegment{{Type: "text", Data: map[string]any{"text": text}}},
 			})
 		}

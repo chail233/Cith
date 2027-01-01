@@ -21,6 +21,10 @@ func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.
 	if !s.ReceiveEvent(e) {
 		return nil, nil
 	}
+	if err := ctx.Err(); err != nil {
+		s.AbortRun()
+		return nil, err
+	}
 	if s.Adapter == nil {
 		s.AbortRun()
 		return nil, fmt.Errorf("会话 %s 未绑定适配器", s.ID)
@@ -42,7 +46,11 @@ func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.
 		SessionID:  s.ID,
 	})
 	ctx = executor.WithTaskNotify(ctx, func(e event.Event) {
-		if _, err := Dispatch(context.Background(), s, e); err != nil {
+		parent := s.Lifetime()
+		if parent.Err() != nil {
+			e.Wake = false
+		}
+		if _, err := Dispatch(parent, s, e); err != nil && parent.Err() == nil {
 			slog.Error("处理后台工具事件失败", "会话", s.ID, "错误", err)
 		}
 	})
@@ -189,6 +197,9 @@ func run(ctx context.Context, s *session.Session) (*fantasy.AgentResult, error) 
 
 	var result *fantasy.AgentResult
 	for s.NextStream() {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		call.Messages, needReply, detachSignal = buildMessages(prompt, s)
 		result, err = s.Agent.Stream(ctx, call)
 		if err != nil {

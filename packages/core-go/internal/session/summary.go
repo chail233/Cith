@@ -29,7 +29,7 @@ const notesPrompt = `
 
 func (s *Session) MaybeSummarize(prompt string, notesTool fantasy.AgentTool) {
 	cfg := config.Get()
-	if cfg == nil || cfg.ChatSummaryThresholdTokens <= 0 {
+	if s.Lifetime().Err() != nil || cfg == nil || cfg.ChatSummaryThresholdTokens <= 0 {
 		return
 	}
 	s.msgLock.Lock()
@@ -46,7 +46,10 @@ func (s *Session) MaybeSummarize(prompt string, notesTool fantasy.AgentTool) {
 		return
 	}
 	s.summarizing = true
-	go s.summarize(s.Agent, prompt, s.Summary, slices.Clone(s.messages[:cut]), time.Duration(cfg.LLMTimeout)*time.Millisecond, notesTool)
+	agent, previous, messages := s.Agent, s.Summary, slices.Clone(s.messages[:cut])
+	s.summaryWG.Go(func() {
+		s.summarize(agent, prompt, previous, messages, time.Duration(cfg.LLMTimeout)*time.Millisecond, notesTool)
+	})
 }
 
 // 按估算 Token 数保留最近约 1/5 的原文，只在用户消息前切分，避免拆开工具调用和回执。
@@ -66,7 +69,7 @@ func findSummaryCut(messages []fantasy.Message, total int) int {
 }
 
 func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapshot []fantasy.Message, timeout time.Duration, notesTool fantasy.AgentTool) {
-	ctx := context.Background()
+	ctx := s.Lifetime()
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -93,6 +96,13 @@ func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapsh
 	if result != nil {
 		request.Finish(result.TotalUsage)
 	}
+	// 服务退出时保留待总结的原文，正常的模型超时仍沿用原有裁剪策略。
+	if s.Lifetime().Err() != nil {
+		s.msgLock.Lock()
+		s.summarizing = false
+		s.msgLock.Unlock()
+		return
+	}
 
 	var summary string
 	if err == nil && result != nil && result.Response.FinishReason == fantasy.FinishReasonStop {
@@ -107,7 +117,7 @@ func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapsh
 		summary = ""
 	} else if strings.TrimSpace(previous) != "" && previous != summary && memory.Ready() {
 		// 写入期间仍允许接收新消息。Gomory 的模型请求使用各自的超时预算。
-		pushErr = memory.Push(context.Background(), s.ID, previous)
+		pushErr = memory.Push(s.Lifetime(), s.ID, previous)
 		if pushErr != nil {
 			slog.Warn("写入长期记忆失败，保留原摘要和待总结消息", "会话", s.ID, "错误", pushErr)
 		}

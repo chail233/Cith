@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -29,6 +30,8 @@ const (
 )
 
 type Server struct {
+	ctx      context.Context
+	workers  sync.WaitGroup
 	pipeline adapter.Pipeline
 	occupied atomic.Bool
 	conn     atomic.Pointer[websocket.Conn]
@@ -37,7 +40,7 @@ type Server struct {
 }
 
 func NewServer(pipeline adapter.Pipeline) *Server {
-	return &Server{pipeline: pipeline}
+	return &Server{pipeline: pipeline, ctx: context.Background()}
 }
 
 // WaitConnected 让主动唤醒等待客户端连接，多个等待者共用一次连接通知。
@@ -60,15 +63,36 @@ func (server *Server) WaitConnected(ctx context.Context) error {
 	}
 }
 
-func (server *Server) Start() error {
+func (server *Server) Start(parent context.Context) error {
 	cfg := config.Get()
 	if cfg == nil {
 		return fmt.Errorf("尚未加载 OneBot 配置")
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc(path, server.handleWs)
+	ctx, cancel := context.WithCancel(parent)
+	server.ctx = ctx
+	httpServer := &http.Server{Addr: ":" + strconv.Itoa(cfg.OnebotPort), Handler: mux}
+	done := make(chan struct{})
+	context.AfterFunc(ctx, func() {
+		defer close(done)
+		// HTTP Shutdown 不负责已升级的 WebSocket，需要单独发送关闭帧。
+		if err := httpServer.Shutdown(context.Background()); err != nil {
+			slog.Warn("关闭 OneBot 监听失败", "错误", err)
+		}
+		if conn := server.conn.Load(); conn != nil {
+			_ = conn.Close(websocket.StatusGoingAway, "服务正在退出")
+		}
+	})
 	slog.Info("正在启动 OneBot 服务", "端口", cfg.OnebotPort)
-	return http.ListenAndServe(":"+strconv.Itoa(cfg.OnebotPort), mux)
+	err := httpServer.ListenAndServe()
+	cancel()
+	<-done
+	server.workers.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 func (server *Server) Capabilities() fantasy.ToolInfo {
@@ -121,6 +145,8 @@ func authorized(r *http.Request, token string) bool {
 }
 
 func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
+	server.workers.Add(1)
+	defer server.workers.Done()
 	cfg := config.Get()
 	if cfg == nil {
 		http.Error(w, "尚未加载 OneBot 配置", http.StatusServiceUnavailable)
@@ -146,6 +172,9 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 	defer connection.CloseNow()
 	server.conn.Store(connection)
 	defer server.conn.Store(nil)
+	if server.ctx.Err() != nil {
+		return
+	}
 	server.readyMu.Lock()
 	if server.ready != nil {
 		close(server.ready)
@@ -157,6 +186,9 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		typ, data, err := connection.Read(ctx)
+		if server.ctx.Err() != nil {
+			return
+		}
 		if err != nil {
 			switch websocket.CloseStatus(err) {
 			case websocket.StatusNormalClosure, websocket.StatusGoingAway:
@@ -235,21 +267,21 @@ func (server *Server) handleChatMessage(data []byte) error {
 		NickName:  nickname,
 	}
 	// 下载附件不能阻塞 WebSocket 读循环。
-	go func() {
+	server.workers.Go(func() {
 		cfg := config.Get()
 		var members map[string]string
 		if cfg != nil {
 			members = cfg.Members
 		}
-		prepareImages(space, message, cfg != nil && cfg.IsTarget(space.From, space.ID))
+		prepareImages(server.ctx, space, message, cfg != nil && cfg.IsTarget(space.From, space.ID))
 		content, err := modelMessageJSON(normal, event.Time, members)
 		if err != nil {
 			slog.Error("序列化 OneBot 模型消息失败", "错误", err)
 			return
 		}
 		normal.MessageJSON = content
-		server.pipeline.Run(normal)
-	}()
+		server.pipeline.Run(server.ctx, normal)
+	})
 	return nil
 }
 

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,10 +19,31 @@ import (
 func loadSessions(t *testing.T, dir string) *Manager {
 	t.Helper()
 	m := &Manager{}
-	if err := m.Load(dir); err != nil {
+	if err := m.Load(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 	return m
+}
+
+func TestShutdownPreservesSummaryInput(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dir := t.TempDir()
+	var m Manager
+	if err := m.Load(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	s := m.GetSession(adapter.Space{ID: "42"}, nil)
+	s.Summary = "旧摘要"
+	s.AppendMessage(fantasy.NewUserMessage("待总结原文"))
+	s.summarizing = true
+	cancel()
+	s.summarize(fixedSummary{}, "", s.Summary, s.GetMessage(), 0, nil)
+	m.Flush()
+	got := loadSessions(t, dir).GetSession(s.Space, nil)
+	if s.summarizing || got.Summary != "旧摘要" || len(got.GetMessage()) != 1 {
+		t.Fatal("退出取消的摘要不应裁掉原文")
+	}
 }
 
 func TestSessionRestart(t *testing.T) {

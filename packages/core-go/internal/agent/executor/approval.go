@@ -67,11 +67,15 @@ func (m *ToolTaskManager) submitApproval(ctx context.Context, t *ToolTask) fanta
 		return fantasy.NewTextErrorResponse(err.Error())
 	}
 	req := ApprovalRequest{TaskID: t.task.ID, ExpiresAt: t.approval.ExpiresAt}
-	go func() {
-		if err := send(req); err != nil {
-			slog.Warn("发送审批提醒失败，任务仍可通过 #do-pending 查询", "任务", req.TaskID, "错误", err)
-		}
-	}()
+	m.mu.RLock()
+	if !m.closing {
+		m.workers.Go(func() {
+			if err := send(req); err != nil && ctx.Err() == nil {
+				slog.Warn("发送审批提醒失败，任务仍可通过 #do-pending 查询", "任务", req.TaskID, "错误", err)
+			}
+		})
+	}
+	m.mu.RUnlock()
 	data, _ := json.Marshal(map[string]string{
 		"taskId":  req.TaskID,
 		"status":  "waiting_approval",
@@ -105,6 +109,10 @@ func (m *ToolTaskManager) Reject(id, operatorID, reason string) error {
 func (m *ToolTaskManager) resolve(id string, status ApprovalStatus, operatorID, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.resolveLocked(id, status, operatorID, reason)
+}
+
+func (m *ToolTaskManager) resolveLocked(id string, status ApprovalStatus, operatorID, reason string) error {
 	t := m.tasks[id]
 	if t == nil {
 		return errors.New("任务不存在")

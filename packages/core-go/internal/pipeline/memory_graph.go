@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -19,7 +18,7 @@ func handleMemoryGraph(ctx *Context, _ []string) string {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "memory-graph.html")
-	err = memory.ExportHTML(context.Background(), path)
+	err = memory.ExportHTML(ctx.runContext(), path)
 	if errors.Is(err, memory.ErrNotReady) {
 		return memory.ErrNotReady.Error()
 	}

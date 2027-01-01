@@ -12,8 +12,8 @@ import (
 )
 
 // 只保留描述和本地引用，避免把下载凭证或图片正文写入对话。
-func prepareImages(space adapter.Space, message []adapter.MessageSegment, allowed bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func prepareImages(parent context.Context, space adapter.Space, message []adapter.MessageSegment, allowed bool) {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	for i, seg := range message {
 		if seg.Type != "image" {

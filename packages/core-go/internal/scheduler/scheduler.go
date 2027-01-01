@@ -21,6 +21,7 @@ type Scheduler struct {
 	jobs    map[string]Job
 	changed chan struct{}
 	done    <-chan struct{}
+	workers sync.WaitGroup
 }
 
 func NewScheduler() *Scheduler { return &Scheduler{} }
@@ -46,9 +47,13 @@ func (s *Scheduler) Start(ctx context.Context, onFire func(context.Context, Job)
 	s.jobs = jobs
 	s.changed = make(chan struct{}, 1)
 	s.done = ctx.Done()
-	go s.run(ctx, s.changed, onFire)
+	changed := s.changed
+	s.workers.Go(func() { s.run(ctx, changed, onFire) })
 	return nil
 }
+
+// Wait 在取消启动上下文后等待调度循环和已经触发的回调退出。
+func (s *Scheduler) Wait() { s.workers.Wait() }
 
 // 调用方持锁。
 func (s *Scheduler) active() bool {
@@ -187,11 +192,11 @@ func (s *Scheduler) run(ctx context.Context, changed <-chan struct{}, onFire fun
 			timer.Reset(time.Until(next))
 		}
 		for _, job := range due {
-			go func() {
-				if err := onFire(ctx, job); err != nil {
+			s.workers.Go(func() {
+				if err := onFire(ctx, job); err != nil && ctx.Err() == nil {
 					slog.Warn("投递定时任务失败", "任务", job.ID, "错误", err)
 				}
-			}()
+			})
 		}
 	}
 }

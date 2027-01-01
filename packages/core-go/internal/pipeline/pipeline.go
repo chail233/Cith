@@ -1,6 +1,10 @@
 package pipeline
 
-import "github.com/chail233/Cith/packages/core-go/internal/adapter"
+import (
+	"context"
+
+	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+)
 
 type Pipeline struct {
 	handlers []func(*Context)
@@ -12,8 +16,9 @@ func NewPipeline() Pipeline {
 	}
 }
 
-func (p Pipeline) Run(event adapter.NormalEvent) {
+func (p Pipeline) Run(parent context.Context, event adapter.NormalEvent) {
 	ctx := p.buildContext(event)
+	ctx.parent = parent
 	if !ctx.IsTarget {
 		if isPrivateApprovalCommand(&ctx) {
 			handleCommand(&ctx)

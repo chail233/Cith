@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"context"
 	"log/slog"
 
 	"charm.land/fantasy"
@@ -20,7 +19,7 @@ func handleChat(ctx *Context) {
 	if !needReply && ctx.Space.From == "group" && cfg.EnableProactiveChat && cfg.ProactiveChatLimit > 0 {
 		wake = int(s.MsgCountWithoutReply.Add(1)) >= cfg.ProactiveChatLimit
 	}
-	result, err := agent.Dispatch(context.Background(), s, event.Event{
+	result, err := agent.Dispatch(ctx.runContext(), s, event.Event{
 		Type:       event.UserMessage,
 		Message:    fantasy.NewUserMessage(ctx.MessageJSON),
 		Wake:       wake,
@@ -30,7 +29,9 @@ func handleChat(ctx *Context) {
 		IsAdmin:    ctx.IsAdmin,
 	})
 	if err != nil {
-		slog.Error("Agent 运行出错", "错误", err)
+		if ctx.runContext().Err() == nil {
+			slog.Error("Agent 运行出错", "错误", err)
+		}
 		return
 	}
 	if result == nil {

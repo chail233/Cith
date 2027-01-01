@@ -2,6 +2,7 @@ package onebot
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,7 +11,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
@@ -20,13 +20,13 @@ type recordingPipeline struct {
 	events []adapter.NormalEvent
 }
 
-func (p *recordingPipeline) Run(event adapter.NormalEvent) {
+func (p *recordingPipeline) Run(_ context.Context, event adapter.NormalEvent) {
 	p.events = append(p.events, event)
 }
 
 func TestChatMessagePipeline(t *testing.T) {
 	pipeline := &recordingPipeline{}
-	server := &Server{pipeline: pipeline}
+	server := NewServer(pipeline)
 	for _, input := range []string{
 		`{"message_type":"private","user_id":42,"message_id":"1","message":"你好"}`,
 		`{"message_type":"group","group_id":"123","user_id":42,"message_id":-2,"time":1700000000,
@@ -40,11 +40,10 @@ func TestChatMessagePipeline(t *testing.T) {
 		`{"message_type":"private","user_id":42,"message":[]}`,
 	} {
 		// 每条消息的异步回调完成后再检查下一条。
-		synctest.Test(t, func(t *testing.T) {
-			if err := server.handleChatMessage([]byte(input)); err != nil {
-				t.Fatal(err)
-			}
-		})
+		if err := server.handleChatMessage([]byte(input)); err != nil {
+			t.Fatal(err)
+		}
+		server.workers.Wait()
 	}
 	events := pipeline.events
 	if len(events) != 2 {
@@ -97,11 +96,10 @@ func TestOneBotImage(t *testing.T) {
 	}
 	for _, group := range []string{"999", "123"} {
 		input := fmt.Sprintf(`{"message_type":"group","group_id":%q,"user_id":42,"message":[{"type":"image","data":{"file":"base64://%s","summary":"截图","media":{"localPath":"injected"}}}]}`, group, base64.StdEncoding.EncodeToString(buf.Bytes()))
-		synctest.Test(t, func(t *testing.T) {
-			if err := server.handleChatMessage([]byte(input)); err != nil {
-				t.Fatal(err)
-			}
-		})
+		if err := server.handleChatMessage([]byte(input)); err != nil {
+			t.Fatal(err)
+		}
+		server.workers.Wait()
 	}
 	if len(p.events) != 2 || strings.Contains(p.events[0].MessageJSON, "localPath") {
 		t.Fatal("未授权会话不应保存图片")

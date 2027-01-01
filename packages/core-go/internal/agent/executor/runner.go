@@ -30,6 +30,7 @@ func (m *ToolTaskManager) execute(t *ToolTask) (fantasy.ToolResponse, error) {
 	if err := t.task.Start(ctx); err != nil {
 		cancel()
 		m.remove(t.task.ID)
+		m.workers.Done()
 		return fantasy.ToolResponse{}, err
 	}
 
@@ -37,6 +38,7 @@ func (m *ToolTaskManager) execute(t *ToolTask) (fantasy.ToolResponse, error) {
 	case <-t.task.Done():
 		cancel()
 		m.remove(t.task.ID)
+		m.workers.Done()
 		return t.task.Wait()
 	case <-t.detach:
 	}
@@ -64,6 +66,7 @@ func (m *ToolTaskManager) remove(id string) {
 }
 
 func (m *ToolTaskManager) notifyWhenDone(t *ToolTask, cancel context.CancelFunc) {
+	defer m.workers.Done()
 	result, err := t.task.Wait()
 	if cancel != nil {
 		cancel()

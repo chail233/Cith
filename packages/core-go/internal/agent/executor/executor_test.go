@@ -13,6 +13,45 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
 
+func TestShutdownCancelsTools(t *testing.T) {
+	var m ToolTaskManager
+	events := make(chan event.Event, 2)
+	ctx := WithTaskNotify(t.Context(), func(e event.Event) { events <- e })
+	detach := make(chan struct{})
+	close(detach)
+	ctx = WithDetachSignal(ctx, detach)
+	ctx = WithApprovalRequest(ctx, func(ApprovalRequest) error { return nil })
+	started := make(chan struct{})
+	tool := fantasy.NewAgentTool("work", "测试", func(ctx context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
+		close(started)
+		<-ctx.Done()
+		return fantasy.ToolResponse{}, ctx.Err()
+	})
+	call := fantasy.ToolCall{Name: "work", Input: "{}"}
+	running, err := newToolTask(ctx, tool, call, PolicyTrusted, Allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.execute(running); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	pending, err := newToolTask(ctx, tool, call, PolicyRequireApproval, Ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := m.submitApproval(ctx, pending); result.IsError {
+		t.Fatal(result.Content)
+	}
+	m.Shutdown()
+	if running.status() != task.Cancelled || pending.approval.Status != ApprovalCancelled || len(events) != 2 {
+		t.Fatal("退出应等待运行中任务与待审批任务取消并写回结果")
+	}
+	if !errors.Is(m.register(running), context.Canceled) {
+		t.Fatal("退出后不应接收新任务")
+	}
+}
+
 func TestImmediateToolResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := WithTaskNotify(t.Context(), func(event.Event) { t.Error("同步结果不应重复通知") })

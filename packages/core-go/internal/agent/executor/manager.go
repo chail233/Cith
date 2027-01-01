@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -9,8 +10,21 @@ import (
 var GlobalToolTaskManager ToolTaskManager
 
 type ToolTaskManager struct {
-	mu    sync.RWMutex
-	tasks map[string]*ToolTask
+	mu      sync.RWMutex
+	tasks   map[string]*ToolTask
+	closing bool
+	workers sync.WaitGroup
+}
+
+// Shutdown 拒绝新任务，取消执行和待审批项，等待后台回执写回原会话。
+func (m *ToolTaskManager) Shutdown() {
+	m.mu.Lock()
+	m.closing = true
+	for id := range m.tasks {
+		_ = m.resolveLocked(id, ApprovalCancelled, "", "服务正在退出")
+	}
+	m.mu.Unlock()
+	m.workers.Wait()
 }
 
 func (m *ToolTaskManager) register(t *ToolTask) error {
@@ -18,6 +32,9 @@ func (m *ToolTaskManager) register(t *ToolTask) error {
 	defer m.mu.Unlock()
 
 	id := t.task.ID
+	if m.closing {
+		return context.Canceled
+	}
 	if _, exists := m.tasks[id]; exists {
 		return fmt.Errorf("工具任务 %s 已注册", id)
 	}
@@ -40,6 +57,7 @@ func (m *ToolTaskManager) register(t *ToolTask) error {
 		m.tasks = make(map[string]*ToolTask)
 	}
 	m.tasks[id] = t
+	m.workers.Add(1)
 	return nil
 }
 

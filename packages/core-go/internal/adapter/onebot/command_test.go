@@ -220,7 +220,7 @@ func TestSingleClientPerAdapter(t *testing.T) {
 	}
 	server := newTestServer(t, "YOUR_TOKEN")
 	url, done := newEndpoint(server)
-	other, _ := newEndpoint(&Server{})
+	other, _ := newEndpoint(NewServer(nil))
 	first := connect(url)
 	connect(other)
 	second, resp, err := websocket.Dial(ctx, url, nil)
