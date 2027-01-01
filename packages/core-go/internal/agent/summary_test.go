@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -44,14 +45,14 @@ func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 			return "下一轮摘要"
 		}})
 		s.AppendMessage(fantasy.NewUserMessage("首条消息"), fantasy.NewUserMessage("第二条消息"))
-		s.MaybeSummarize()
+		s.MaybeSummarize("系统提示")
 		synctest.Wait()
 		if calls != 0 {
 			t.Fatal("未超过阈值时不应请求摘要")
 		}
 		recent := strings.Repeat("新", config.Get().ChatSummaryThresholdTokens)
 		s.AppendMessage(fantasy.NewUserMessage(recent))
-		s.MaybeSummarize()
+		s.MaybeSummarize("系统提示")
 		synctest.Wait()
 		messages := s.GetMessage()
 		if calls != 1 || s.Summary != "旧摘要" || len(messages) != 2 {
@@ -59,7 +60,7 @@ func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 		}
 		checkLastUserMessage(t, messages[:1], recent)
 		checkLastUserMessage(t, messages, "总结期间的新消息")
-		s.MaybeSummarize()
+		s.MaybeSummarize("系统提示")
 		synctest.Wait()
 		if calls != 2 || s.Summary != "下一轮摘要" || len(s.GetMessage()) != 1 {
 			t.Fatal("空摘要后仍应能总结后续历史")
@@ -74,7 +75,7 @@ func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
 		s.Summary = "旧摘要"
 		s.Agent = fantasy.NewAgent(summaryModel{err: context.DeadlineExceeded})
 		s.AppendMessage(fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)), fantasy.NewUserMessage("近期消息"))
-		s.MaybeSummarize()
+		s.MaybeSummarize("系统提示")
 		synctest.Wait()
 		if s.Summary != "旧摘要" || len(s.GetMessage()) != 1 {
 			t.Fatal("超时应保留旧摘要并丢弃待总结的前缀")
@@ -89,34 +90,42 @@ func TestRunBackgroundSummary(t *testing.T) {
 		s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
 		s.Summary = "旧摘要"
 		s.AppendMessage(
-			fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)),
+			fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens),
+				fantasy.FilePart{MediaType: "image/png", Data: []byte("图片数据")}),
 			fantasy.Message{Role: "assistant", Content: []fantasy.MessagePart{fantasy.ToolCallPart{ToolCallID: "1", ToolName: "读取文件", Input: "{}"}}},
 			fantasy.Message{Role: "tool", Content: []fantasy.MessagePart{fantasy.ToolResultPart{ToolCallID: "1", Output: fantasy.ToolResultOutputContentText{Text: "读取成功"}}}},
 		)
 		resume := make(chan struct{})
 		calls := 0
+		var chatPrefix fantasy.Prompt
 		model := summaryModel{generate: func(call fantasy.Call) string {
 			calls++
-			input := call.Prompt[len(call.Prompt)-1].Content[0].(fantasy.TextPart).Text
-			if len(call.Tools) != 0 || !strings.Contains(input, "旧摘要") || !strings.Contains(input, "读取文件") ||
-				!strings.Contains(input, "读取成功") || strings.Contains(input, "近期消息") {
-				t.Error("摘要应只包含旧摘要和待总结的完整历史，不应注册工具")
+			if len(call.Tools) != 0 || len(call.Prompt) != len(chatPrefix)+1 ||
+				!reflect.DeepEqual(call.Prompt[:len(chatPrefix)], chatPrefix) {
+				t.Error("摘要应复用聊天的系统提示词、旧摘要和待总结的原始消息，不携带工具")
+			}
+			last := call.Prompt[len(call.Prompt)-1]
+			if last.Role != fantasy.MessageRoleUser || !strings.Contains(last.Content[0].(fantasy.TextPart).Text, "后台摘要") {
+				t.Error("摘要指令应单独追加在末尾")
 			}
 			<-resume
 			return "新摘要"
 		}}
-		model.stream = func(fantasy.Call) fantasy.StreamResponse {
+		model.stream = func(call fantasy.Call) fantasy.StreamResponse {
+			// 最后一条用户消息保留为原文，不应参与本次摘要。
+			chatPrefix = slices.Clone(call.Prompt[:len(call.Prompt)-1])
 			return slices.Values([]fantasy.StreamPart{
 				{Type: fantasy.StreamPartTypeToolCall, ID: "2", ToolCallName: "send_message", ToolCallInput: `{"segments":[]}`},
 				{Type: fantasy.StreamPartTypeToolCall, ID: "3", ToolCallName: "finish_turn", ToolCallInput: "{}"},
 				{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonToolCalls},
 			})
 		}
-		s.Agent = fantasy.NewAgent(model)
+		// 即使 Agent 配有默认工具，后台摘要也不能暴露它们。
+		s.Agent = fantasy.NewAgent(model, fantasy.WithTools(buildTools(s)...))
 		if _, err := Dispatch(t.Context(), s, userEvent("近期消息", true)); err != nil {
 			t.Fatal(err)
 		}
-		s.MaybeSummarize()
+		s.MaybeSummarize("系统提示")
 		synctest.Wait()
 		if calls != 1 || s.Running || len(s.GetMessage()) != 6 {
 			t.Fatal("后台摘要应只启动一次，完成前应保留历史并释放会话")

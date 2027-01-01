@@ -58,9 +58,17 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 		if err := json.Unmarshal(last.Content, &content); err != nil {
 			t.Errorf("读取模型消息失败: %v", err)
 		}
+		var history strings.Builder
+		for _, msg := range req.Messages[:len(req.Messages)-1] {
+			history.Write(msg.Content)
+			for _, call := range msg.ToolCalls {
+				history.WriteString(call.Function.Arguments)
+			}
+		}
 		if !req.Stream {
-			if len(req.Tools) != 0 || !strings.Contains(content, "记住青竹") ||
-				!strings.Contains(content, "已记住") || strings.Contains(content, "还记得吗") {
+			if len(req.Tools) != 0 || !strings.Contains(history.String(), "记住青竹") ||
+				!strings.Contains(history.String(), "已记住") || strings.Contains(history.String(), "还记得吗") ||
+				last.Role != "user" || !strings.Contains(content, "后台摘要") {
 				t.Error("摘要应只包含第一轮对话和回复，不应携带聊天工具")
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -127,13 +135,6 @@ func startTestModel(t *testing.T, ctx context.Context) (string, <-chan struct{},
 			t.Errorf("用户消息归一化或回复工具选择错误: %s", content)
 			http.Error(w, "消息错误", http.StatusBadRequest)
 			return
-		}
-		var history strings.Builder
-		for _, msg := range req.Messages[:len(req.Messages)-1] {
-			history.Write(msg.Content)
-			for _, call := range msg.ToolCalls {
-				history.WriteString(call.Function.Arguments)
-			}
 		}
 		reply := ""
 		switch user.MessageID {
