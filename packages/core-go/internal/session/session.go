@@ -13,7 +13,9 @@ import (
 )
 
 type Session struct {
-	msgLock sync.Mutex
+	msgLock      sync.Mutex
+	saveMu       sync.Mutex
+	snapshotPath string
 
 	ID                   string
 	Space                adapter.Space
@@ -39,6 +41,7 @@ func NewSession(space adapter.Space, a adapter.Adapter) *Session {
 }
 
 func (s *Session) AppendMessage(msg ...fantasy.Message) {
+	defer s.save()
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.messages = append(s.messages, msg...)
@@ -46,6 +49,7 @@ func (s *Session) AppendMessage(msg ...fantasy.Message) {
 
 // ReceiveEvent 接收事件，返回当前调用方是否需要启动 Agent。
 func (s *Session) ReceiveEvent(e event.Event) bool {
+	defer s.save()
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 
@@ -104,6 +108,7 @@ func WithSystemMessages(prompt, summary string, messages []fantasy.Message) []fa
 }
 
 func (s *Session) MarkReplied() {
+	defer s.save()
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.NeedReply = false
@@ -128,6 +133,7 @@ func (s *Session) NextStream() bool {
 
 // AbortRun 出错时保留消息并释放会话，等待下次触发。
 func (s *Session) AbortRun() {
+	defer s.save()
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.mergePending()

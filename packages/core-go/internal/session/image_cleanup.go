@@ -24,16 +24,9 @@ func (m *Manager) ImageReferences() map[string]struct{} {
 		}
 	}
 	for _, s := range sessions {
-		s.msgLock.Lock()
-		messages := slices.Clone(s.messages)
-		for _, e := range s.pendingEvents {
-			messages = append(messages, e.Message)
-		}
-		summary := s.Summary
-		s.msgLock.Unlock()
-
-		collect(summary)
-		for _, msg := range messages {
+		state := s.snapshot()
+		collect(state.Summary)
+		for _, msg := range state.Messages {
 			for _, part := range msg.Content {
 				if p, ok := fantasy.AsMessagePart[fantasy.TextPart](part); ok {
 					collect(p.Text)

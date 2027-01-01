@@ -37,6 +37,9 @@ func main() {
 	if err := notes.GlobalManager.Load(config.RootDir+"/notes.json", config.Get().NotesMaxCount); err != nil {
 		slog.Warn("加载全局笔记失败，本次运行停用笔记", "错误", err)
 	}
+	if err := session.GlobalSessionManager.Load(config.RootDir + "/sessions"); err != nil {
+		slog.Warn("加载会话目录失败，本次运行停用会话快照", "错误", err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

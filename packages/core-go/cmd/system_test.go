@@ -252,6 +252,57 @@ func TestCoreSystem(t *testing.T) {
 	}
 }
 
+func TestCoreSessionRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	modelURL, finished, summarized := startTestModel(t, ctx)
+	// 两个子测试使用同一数据目录，前一个 Core 退出后再启动下一个。
+	for i, text := range []string{"记住青竹", "还记得吗"} {
+		if !t.Run(text, func(t *testing.T) {
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			conn := startCore(t, runCtx, modelURL, dir)
+			defer conn.CloseNow()
+			msg := fmt.Sprintf(`{"post_type":"message","message_type":"group","message_id":%d,"group_id":123,"user_id":42,"self_id":99,
+				"message":[{"type":"at","data":{"qq":"99"}},{"type":"text","data":{"text":%q}}]}`, i+1, text)
+			if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-finished:
+			case <-ctx.Done():
+				t.Fatal("等待回复工具回执超时")
+			}
+			if i == 1 {
+				select {
+				case <-summarized:
+				case <-ctx.Done():
+					t.Fatal("恢复会话后未触发摘要")
+				}
+				return
+			}
+			// 模型发出 finish_turn 后，等完整工具回执落盘再停止进程。
+			for {
+				files, _ := filepath.Glob(filepath.Join(dir, ".cith", "sessions", "*.json"))
+				if len(files) == 1 {
+					data, err := os.ReadFile(files[0])
+					if err == nil && bytes.Contains(data, []byte("本轮已结束")) {
+						return
+					}
+				}
+				select {
+				case <-ctx.Done():
+					t.Fatal("等待会话快照超时")
+				case <-time.After(20 * time.Millisecond):
+				}
+			}
+		}) {
+			return
+		}
+	}
+}
+
 func writeToolCall(w http.ResponseWriter, id, name, args string) {
 	fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", id, name, args)
 	fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens":10,"total_tokens":110}}`+"\n\ndata: [DONE]\n\n")

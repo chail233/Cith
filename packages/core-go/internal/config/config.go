@@ -38,7 +38,6 @@ const (
 	defaultProactiveChatLimit         = 20
 	defaultContextBudgetTokens        = 24_000
 	defaultChatSummaryThresholdTokens = 12_000
-	defaultEnableSessionSnapshot      = true
 	defaultNotesMaxCount              = 50
 	defaultEnableLongTermMemory       = true
 	defaultShellGate                  = "guard"
@@ -71,7 +70,6 @@ type Config struct {
 	ToolChainConvergeRounds    int  `json:"toolChainConvergeRounds"`
 	ContextBudgetTokens        int  `json:"contextBudgetTokens"`
 	ChatSummaryThresholdTokens int  `json:"chatSummaryThresholdTokens"`
-	EnableSessionSnapshot      bool `json:"enableSessionSnapshot"`
 	NotesMaxCount              int  `json:"notesMaxCount"`
 
 	EnableLongTermMemory bool                `json:"enableLongTermMemory"`
@@ -203,7 +201,6 @@ func newDefaultConfig() *Config {
 		ProactiveChatLimit:         defaultProactiveChatLimit,
 		ContextBudgetTokens:        defaultContextBudgetTokens,
 		ChatSummaryThresholdTokens: defaultChatSummaryThresholdTokens,
-		EnableSessionSnapshot:      defaultEnableSessionSnapshot,
 		NotesMaxCount:              defaultNotesMaxCount,
 		EnableLongTermMemory:       defaultEnableLongTermMemory,
 		Gomory:                     gomory.DefaultGomoryConfig(),

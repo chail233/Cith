@@ -113,6 +113,7 @@ func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapsh
 		}
 	}
 
+	defer s.save()
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
 	s.summarizing = false
