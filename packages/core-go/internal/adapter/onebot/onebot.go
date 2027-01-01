@@ -22,7 +22,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-const path = "/onebot/v11/ws"
+const (
+	Channel = "onebot"
+	path    = "/onebot/v11/ws"
+)
 
 type Server struct {
 	pipeline adapter.Pipeline
@@ -173,7 +176,7 @@ func (server *Server) handleChatMessage(data []byte) error {
 		return err
 	}
 	slog.Debug("收到 OneBot 消息", "类型", event.MessageType)
-	space := adapter.Space{Channel: "onebot"}
+	space := adapter.Space{Channel: Channel}
 	switch event.MessageType {
 	case "private":
 		space.From, space.ID = "user", string(event.UserID)

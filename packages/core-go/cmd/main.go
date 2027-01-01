@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
@@ -47,5 +48,7 @@ func main() {
 
 	pipe := pipeline.NewPipeline()
 	onebotAdapter := onebot.NewServer(pipe)
+	adapter.Register(onebot.Channel, onebotAdapter)
+	defer adapter.Unregister(onebot.Channel)
 	_ = onebotAdapter.Start()
 }
