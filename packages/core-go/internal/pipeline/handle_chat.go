@@ -14,12 +14,16 @@ import (
 
 func handleChat(ctx *Context) {
 	s := session.GlobalSessionManager.GetSession(ctx.Space, ctx.Adapter)
-	count := s.MsgCountWithoutReply.Add(1)
-	needReply := isSelfMentioned(ctx.Message) || int(count) >= config.Get().ProactiveChatLimit
+	cfg := config.Get()
+	needReply := ctx.Space.From == "user" || isSelfMentioned(ctx.Message)
+	wake := needReply
+	if !needReply && ctx.Space.From == "group" && cfg.EnableProactiveChat && cfg.ProactiveChatLimit > 0 {
+		wake = int(s.MsgCountWithoutReply.Add(1)) >= cfg.ProactiveChatLimit
+	}
 	result, err := agent.Dispatch(context.Background(), s, event.Event{
 		Type:       event.UserMessage,
 		Message:    fantasy.NewUserMessage(ctx.MessageJSON),
-		Wake:       needReply,
+		Wake:       wake,
 		NeedReply:  needReply,
 		UserID:     ctx.UserID,
 		SenderName: ctx.SenderName,

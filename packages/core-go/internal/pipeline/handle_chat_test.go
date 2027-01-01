@@ -15,6 +15,57 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
+func TestHandleChatWake(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct {
+		name, from       string
+		mention, enabled bool
+		limit, count     int
+		wake, needReply  bool
+	}{
+		{"私聊", "user", false, false, 20, 1, true, true},
+		{"群聊提及自己", "group", true, false, 20, 1, true, true},
+		{"未达阈值", "group", false, true, 2, 1, false, false},
+		{"达到阈值", "group", false, true, 2, 2, true, false},
+		{"关闭主动聊天", "group", false, false, 1, 2, false, false},
+		{"零阈值", "group", false, true, 0, 1, false, false},
+		{"负阈值", "group", false, true, -1, 1, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := fmt.Sprintf(`{
+				"owner":["1"], "targetGroupId":[], "enableProactiveChat":%t, "proactiveChatLimit":%d,
+				"providers":{"test":{"type":"openai","apiKey":"test-key"}},
+				"models":{"chat":{"provider":"test","model":"test"}}
+			}`, tc.enabled, tc.limit)
+			if err := os.WriteFile("config.json", []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if config.LoadConfig("config.json") == nil {
+				t.Fatal("加载测试配置失败")
+			}
+			ctx := Context{NormalEvent: adapter.NormalEvent{
+				Space:       adapter.Space{Channel: "onebot", From: tc.from, ID: t.TempDir()},
+				MessageJSON: "你好",
+			}}
+			if tc.mention {
+				ctx.Message = []adapter.MessageSegment{{Type: "mention", Data: map[string]any{"isSelf": true}}}
+			}
+			// 模拟正在执行的会话，直接检查新消息是否触发续跑和强制回复。
+			s := session.GlobalSessionManager.GetSession(ctx.Space, nil)
+			s.Running = true
+			defer s.AbortRun()
+			for range tc.count {
+				handleChat(&ctx)
+			}
+			wake := s.NextStream()
+			messages, _, needReply, _ := s.PrepareMessages()
+			if wake != tc.wake || needReply != tc.needReply || len(messages) != tc.count {
+				t.Fatalf("唤醒=%v，强制回复=%v，记录消息数=%d", wake, needReply, len(messages))
+			}
+		})
+	}
+}
+
 func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
