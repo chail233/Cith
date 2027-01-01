@@ -11,6 +11,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/kaptinlin/jsonschema v0.9.10
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/robfig/cron/v3 v3.0.1
 	golang.org/x/image v0.49.0
 )
 
