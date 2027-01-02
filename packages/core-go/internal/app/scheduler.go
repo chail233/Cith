@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"charm.land/fantasy"
-	"github.com/alitto/pond/v2"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/scheduler"
@@ -20,10 +20,9 @@ import (
 )
 
 func startScheduler(ctx context.Context, services *errgroup.Group) {
-	const maxConcurrentWakes = 16
-	wakes := pond.NewPool(maxConcurrentWakes, pond.WithContext(ctx))
-	err := scheduler.GlobalScheduler.Start(ctx, func(ctx context.Context, job scheduler.Job) error {
-		return wakes.Go(func() {
+	wakes := background.New(ctx, maxConcurrentWakes)
+	err := scheduler.GlobalScheduler.Start(ctx, func(_ context.Context, job scheduler.Job) error {
+		return wakes.Go(func(ctx context.Context) {
 			if err := onFire(ctx, job); err != nil && ctx.Err() == nil {
 				slog.Warn("投递定时任务失败", "任务", job.ID, "错误", err)
 			}

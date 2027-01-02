@@ -23,6 +23,7 @@ import (
 )
 
 func TestMCPTools(t *testing.T) {
+	setupToolManager(t)
 	t.Chdir(t.TempDir())
 	server := sdk.NewServer(&sdk.Implementation{Name: "docs", Version: "1"}, nil)
 	server.AddTool(&sdk.Tool{

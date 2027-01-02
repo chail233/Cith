@@ -28,7 +28,9 @@ func ToolContextFrom(ctx context.Context) ToolContext {
 
 type taskNotifyKey struct{}
 
-func WithTaskNotify(ctx context.Context, notify func(event.Event)) context.Context {
+type TaskNotify func(context.Context, event.Event)
+
+func WithTaskNotify(ctx context.Context, notify TaskNotify) context.Context {
 	return context.WithValue(ctx, taskNotifyKey{}, notify)
 }
 

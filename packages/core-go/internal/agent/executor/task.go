@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"charm.land/fantasy"
-	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
 
@@ -16,7 +15,7 @@ type ToolTask struct {
 	policy   Policy
 	approval Approval
 	expiry   *time.Timer
-	notify   func(event.Event)
+	notify   TaskNotify
 	detach   <-chan struct{}
 }
 
@@ -26,7 +25,7 @@ func newToolTask(ctx context.Context, tool fantasy.AgentTool, call fantasy.ToolC
 		return nil, err
 	}
 	tc := ToolContextFrom(ctx)
-	notify, _ := ctx.Value(taskNotifyKey{}).(func(event.Event))
+	notify, _ := ctx.Value(taskNotifyKey{}).(TaskNotify)
 	detach, _ := ctx.Value(detachSignalKey{}).(<-chan struct{})
 	return &ToolTask{
 		call:     call,

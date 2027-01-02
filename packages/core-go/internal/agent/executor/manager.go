@@ -5,11 +5,18 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 )
 
-var GlobalToolTaskManager ToolTaskManager
+var GlobalToolTaskManager = &ToolTaskManager{}
+
+func NewToolTaskManager(runner *background.Runner) *ToolTaskManager {
+	return &ToolTaskManager{runner: runner}
+}
 
 type ToolTaskManager struct {
+	runner  *background.Runner
 	mu      sync.RWMutex
 	tasks   map[string]*ToolTask
 	closing bool
@@ -32,7 +39,7 @@ func (m *ToolTaskManager) register(t *ToolTask) error {
 	defer m.mu.Unlock()
 
 	id := t.task.ID
-	if m.closing {
+	if m.closing || m.runner == nil || m.runner.Context().Err() != nil {
 		return context.Canceled
 	}
 	if _, exists := m.tasks[id]; exists {

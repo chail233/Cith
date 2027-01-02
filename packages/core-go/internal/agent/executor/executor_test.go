@@ -4,19 +4,41 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
 
+func setupToolManager(t *testing.T) *ToolTaskManager {
+	t.Helper()
+	old := GlobalToolTaskManager
+	m := NewToolTaskManager(background.New(t.Context(), 2))
+	GlobalToolTaskManager = m
+	t.Cleanup(func() {
+		m.Shutdown()
+		GlobalToolTaskManager = old
+	})
+	return m
+}
+
 func TestShutdownCancelsTools(t *testing.T) {
-	var m ToolTaskManager
-	events := make(chan event.Event, 2)
-	ctx := WithTaskNotify(t.Context(), func(e event.Event) { events <- e })
+	parent, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m := NewToolTaskManager(background.New(parent, 1))
+	events := make(chan event.Event, 3)
+	ctx := WithTaskNotify(t.Context(), func(ctx context.Context, e event.Event) {
+		if ctx.Err() == nil {
+			t.Error("退出时回执必须携带已取消的服务上下文")
+		}
+		events <- e
+	})
 	detach := make(chan struct{})
 	close(detach)
 	ctx = WithDetachSignal(ctx, detach)
@@ -36,6 +58,13 @@ func TestShutdownCancelsTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-started
+	queued, err := newToolTask(ctx, tool, call, PolicyTrusted, Allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.execute(queued); err != nil || queued.status() != task.Pending {
+		t.Fatalf("执行位置占满时应排队，实际为 %s, %v", queued.status(), err)
+	}
 	pending, err := newToolTask(ctx, tool, call, PolicyRequireApproval, Ask)
 	if err != nil {
 		t.Fatal(err)
@@ -43,18 +72,100 @@ func TestShutdownCancelsTools(t *testing.T) {
 	if result := m.submitApproval(ctx, pending); result.IsError {
 		t.Fatal(result.Content)
 	}
+	cancel()
 	m.Shutdown()
-	if running.status() != task.Cancelled || pending.approval.Status != ApprovalCancelled || len(events) != 2 {
-		t.Fatal("退出应等待运行中任务与待审批任务取消并写回结果")
+	m.runner.StopAndWait()
+	if running.status() != task.Cancelled || queued.status() != task.Cancelled || pending.approval.Status != ApprovalCancelled || len(events) != 3 {
+		t.Fatal("退出应等待运行中、排队及待审批任务取消并写回结果")
 	}
 	if !errors.Is(m.register(running), context.Canceled) {
 		t.Fatal("退出后不应接收新任务")
 	}
 }
 
+func TestQueuedToolDeadline(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg := `{"owner":["42"],"targetUserId":[],"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},"models":{"chat":{"provider":"local","model":"test"}}}`
+	if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
+		t.Fatal("加载配置失败", err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		m := NewToolTaskManager(background.New(t.Context(), 1))
+		release := make(chan struct{})
+		if err := m.runner.Go(func(context.Context) { <-release }); err != nil {
+			t.Fatal(err)
+		}
+		tool := fantasy.NewAgentTool("work", "测试", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			t.Error("排队期间已超时的任务不应再执行")
+			return fantasy.ToolResponse{}, nil
+		})
+		ctx := WithTaskNotify(t.Context(), func(context.Context, event.Event) { t.Error("同步超时不应重复通知") })
+		job, err := newToolTask(ctx, tool, fantasy.ToolCall{Input: "{}"}, PolicyTrusted, Allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.execute(job)
+		close(release)
+		synctest.Wait()
+		if !errors.Is(err, context.DeadlineExceeded) || job.status() != task.Cancelled {
+			t.Fatalf("排队超时应保留超时原因，实际为 %s, %v", job.status(), err)
+		}
+	})
+}
+
+func TestToolCallbackCanRunAnotherTool(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewToolTaskManager(background.New(t.Context(), 1))
+		release := make(chan struct{})
+		tool := fantasy.NewAgentTool("work", "测试", func(_ context.Context, _ struct{}, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			if call.ID == "first" {
+				<-release
+			}
+			return fantasy.NewTextResponse(call.ID), nil
+		})
+		job := func(ctx context.Context, id string) *ToolTask {
+			t.Helper()
+			call := fantasy.ToolCall{ID: id, Name: "work", Input: "{}"}
+			task, err := newToolTask(ctx, tool, call, PolicyTrusted, Allow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return task
+		}
+		second := job(WithTaskNotify(t.Context(), func(context.Context, event.Event) {
+			t.Error("同步返回的工具不应重复回调")
+		}), "second")
+		done := make(chan string, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx = WithTaskNotify(ctx, func(parent context.Context, _ event.Event) {
+			if parent.Err() != nil {
+				t.Error("原轮次结束不应取消后台回执")
+			}
+			result, err := m.execute(second)
+			if err != nil {
+				t.Error(err)
+			}
+			done <- result.Content
+		})
+		detach := make(chan struct{})
+		close(detach)
+		if _, err := m.execute(job(WithDetachSignal(ctx, detach), "first")); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		close(release)
+		if got := <-done; got != "second" {
+			t.Fatalf("完成回调未能复用唯一执行位置，得到 %q", got)
+		}
+		m.Shutdown()
+	})
+}
+
 func TestImmediateToolResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := WithTaskNotify(t.Context(), func(event.Event) { t.Error("同步结果不应重复通知") })
+		setupToolManager(t)
+		ctx := WithTaskNotify(t.Context(), func(context.Context, event.Event) { t.Error("同步结果不应重复通知") })
 		tool := fantasy.NewAgentTool("test", "测试", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			return fantasy.ToolResponse{Content: "已完成", StopTurn: true}, nil
 		})
@@ -69,8 +180,9 @@ func TestImmediateToolResult(t *testing.T) {
 
 func TestAutoWaitsForResultWithoutDetach(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		setupToolManager(t)
 		ctx := WithDetachSignal(t.Context(), make(chan struct{}))
-		ctx = WithTaskNotify(ctx, func(event.Event) { t.Error("没有追问时不应转后台") })
+		ctx = WithTaskNotify(ctx, func(context.Context, event.Event) { t.Error("没有追问时不应转后台") })
 		tool := fantasy.NewAgentTool("work", "耗时任务", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			time.Sleep(30 * time.Second)
 			return fantasy.NewTextResponse("已完成"), nil
@@ -94,8 +206,9 @@ func TestBackgroundToolResult(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				setupToolManager(t)
 				events := make(chan event.Event, 2)
-				ctx, cancel := context.WithCancel(WithTaskNotify(t.Context(), func(e event.Event) { events <- e }))
+				ctx, cancel := context.WithCancel(WithTaskNotify(t.Context(), func(_ context.Context, e event.Event) { events <- e }))
 				defer cancel()
 				release := make(chan struct{})
 				tool := fantasy.NewAgentTool("work", "后台任务", func(ctx context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
@@ -166,7 +279,7 @@ func TestBackgroundRequiresApprovalAndCallback(t *testing.T) {
 		t.Error("未放行或缺少回调时不应启动后台任务")
 		return fantasy.ToolResponse{}, nil
 	})
-	ctx := WithTaskNotify(t.Context(), func(event.Event) { t.Error("未执行的任务不应通知") })
+	ctx := WithTaskNotify(t.Context(), func(context.Context, event.Event) { t.Error("未执行的任务不应通知") })
 	for _, policy := range []Policy{PolicyRequireApproval, PolicyShell} {
 		result, err := Execute(ctx, tool, fantasy.ToolCall{Input: "{}"}, policy, ModeAuto)
 		if err != nil || !result.IsError {

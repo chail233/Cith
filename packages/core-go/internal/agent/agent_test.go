@@ -13,6 +13,7 @@ import (
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
@@ -235,9 +236,20 @@ func (a agentWithTool) Stream(ctx context.Context, call fantasy.AgentStreamCall)
 	return a.Agent.Stream(ctx, call)
 }
 
+func setupToolManager(t *testing.T) {
+	t.Helper()
+	old := executor.GlobalToolTaskManager
+	executor.GlobalToolTaskManager = executor.NewToolTaskManager(background.New(t.Context(), 2))
+	t.Cleanup(func() {
+		executor.GlobalToolTaskManager.Shutdown()
+		executor.GlobalToolTaskManager = old
+	})
+}
+
 func TestDispatchBackgroundTool(t *testing.T) {
 	t.Chdir(t.TempDir())
 	synctest.Test(t, func(t *testing.T) {
+		setupToolManager(t)
 		s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
 		done := make(chan struct{})
 		tool := fantasy.NewAgentTool("work", "后台任务", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
@@ -305,6 +317,7 @@ func TestNeedReplyDetachesAutoTools(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				setupToolManager(t)
 				s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
 				modelReady, release := make(chan struct{}), make(chan struct{})
 				var started atomic.Int32

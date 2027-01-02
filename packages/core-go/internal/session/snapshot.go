@@ -1,7 +1,6 @@
 package session
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 )
 
 type sessionSnapshot struct {
@@ -30,10 +30,10 @@ func snapshotPath(dir string, space adapter.Space) string {
 }
 
 // Load 在启动时恢复全部会话，让图片清理也能看到尚未再次访问的会话。
-func (m *Manager) Load(ctx context.Context, dir string) error {
+func (m *Manager) Load(dir string, summaries *background.Runner) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.lifetime = ctx
+	m.summaries = summaries
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (m *Manager) Load(ctx context.Context, dir string) error {
 			continue
 		}
 		s := NewSession(state.Space, nil)
-		s.lifetime = ctx
+		s.summaries = summaries
 		s.snapshotPath = path
 		s.messages = state.Messages
 		s.Summary = state.Summary

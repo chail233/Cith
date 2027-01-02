@@ -11,6 +11,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/mcp"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
@@ -22,7 +23,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const shutdownTimeout = 15 * time.Second
+const (
+	shutdownTimeout        = 15 * time.Second
+	maxConcurrentSummaries = 4
+	maxConcurrentTools     = 16
+	maxConcurrentWakes     = 16
+)
 
 type Runtime struct {
 	configPath string
@@ -40,7 +46,10 @@ func (r *Runtime) Run(parent context.Context) error {
 		return err
 	}
 	services, ctx := errgroup.WithContext(parent)
-	if err := session.GlobalSessionManager.Load(ctx, config.RootDir+"/sessions"); err != nil {
+	summaries := background.New(ctx, maxConcurrentSummaries)
+	tools := background.New(ctx, maxConcurrentTools)
+	executor.GlobalToolTaskManager = executor.NewToolTaskManager(tools)
+	if err := session.GlobalSessionManager.Load(config.RootDir+"/sessions", summaries); err != nil {
 		slog.Warn("加载会话目录失败，本次运行停用会话快照", "错误", err)
 	}
 	if err := memory.Start(ctx); err != nil {
@@ -67,7 +76,7 @@ func (r *Runtime) Run(parent context.Context) error {
 	})
 
 	<-ctx.Done()
-	return shutdown(services)
+	return shutdown(services, tools, summaries)
 }
 
 func (r *Runtime) initStorage() error {
@@ -89,13 +98,15 @@ func (r *Runtime) initStorage() error {
 	return nil
 }
 
-func shutdown(services *errgroup.Group) error {
+func shutdown(services *errgroup.Group, tools, summaries *background.Runner) error {
 	slog.Info("正在停止服务")
 	done := make(chan error, 1)
 	go func() {
 		// 先取消工具，避免正在等待工具的消息处理器阻塞服务退出。
 		executor.GlobalToolTaskManager.Shutdown()
+		tools.StopAndWait()
 		err := services.Wait()
+		summaries.StopAndWait()
 		session.GlobalSessionManager.Flush()
 		if err := mcp.GlobalMCPManager.Close(); err != nil {
 			slog.Warn("关闭 MCP 服务失败", "错误", err)

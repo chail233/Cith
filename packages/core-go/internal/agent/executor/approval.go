@@ -135,13 +135,12 @@ func (m *ToolTaskManager) resolveLocked(id string, status ApprovalStatus, operat
 	a.Status, a.OperatorID, a.Reason, a.ReviewedAt = status, operatorID, reason, now
 	if status == ApprovalApproved {
 		// 沿用原任务，执行超时从批准时开始计算。
-		ctx, cancel := taskContext()
-		err := t.task.Start(ctx)
-		go m.notifyWhenDone(t, cancel)
+		err := m.submit(t)
+		go m.notifyWhenDone(t)
 		return err
 	}
 	t.task.Cancel()
-	go m.notifyWhenDone(t, nil)
+	go m.notifyWhenDone(t)
 	if expired {
 		return errors.New("审批已过期")
 	}

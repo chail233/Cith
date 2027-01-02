@@ -46,20 +46,36 @@ func New[T any](fn func(context.Context) (T, error)) *Task[T] {
 
 // Start 异步执行任务，只有第一次从 Pending 启动时才会执行。
 func (t *Task[T]) Start(ctx context.Context) error {
+	ctx, err := t.begin(ctx)
+	if err != nil {
+		return err
+	}
+	go t.run(ctx)
+	return nil
+}
+
+// Run 在当前 goroutine 内执行，供任务池控制实际并发。排队期间已取消的任务不会再执行。
+func (t *Task[T]) Run(ctx context.Context) {
+	ctx, err := t.begin(ctx)
+	if err == nil {
+		t.run(ctx)
+	}
+}
+
+func (t *Task[T]) begin(ctx context.Context) (context.Context, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.status != Pending {
-		return errors.New("任务已启动或已取消")
+		return nil, errors.New("任务已启动或已取消")
 	}
 	if err := ctx.Err(); err != nil {
 		t.finish(Cancelled, err)
-		return err
+		return nil, err
 	}
 	ctx, t.cancel = context.WithCancel(ctx)
 	t.status = Running
 	t.startedAt = time.Now()
-	go t.run(ctx)
-	return nil
+	return ctx, nil
 }
 
 func (t *Task[T]) run(ctx context.Context) {
@@ -82,6 +98,15 @@ func (t *Task[T]) run(ctx context.Context) {
 		}
 	}()
 	t.result, err = t.execute(ctx)
+}
+
+// CancelPending 在排队超时或服务退出时立即唤醒等待者。执行中的任务由其上下文取消。
+func (t *Task[T]) CancelPending(err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.status == Pending && err != nil {
+		t.finish(Cancelled, err)
+	}
 }
 
 // Cancel 立即取消待启动的任务。运行中的任务需响应上下文取消信号并自行退出。

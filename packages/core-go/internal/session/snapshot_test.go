@@ -9,40 +9,78 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
+	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 )
 
 func loadSessions(t *testing.T, dir string) *Manager {
 	t.Helper()
 	m := &Manager{}
-	if err := m.Load(t.Context(), dir); err != nil {
+	if err := m.Load(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	return m
 }
 
+type blockingSummary struct {
+	fantasy.Agent
+	started chan struct{}
+}
+
+func (a blockingSummary) Generate(ctx context.Context, _ fantasy.AgentCall) (*fantasy.AgentResult, error) {
+	a.started <- struct{}{}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 func TestShutdownPreservesSummaryInput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg := `{"owner":["42"],"targetUserId":[],"chatSummaryThresholdTokens":1,"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},"models":{"chat":{"provider":"local","model":"test"}}}`
+	if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
+		t.Fatal("加载配置失败", err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	dir := t.TempDir()
+	runner := background.New(ctx, 1)
 	var m Manager
-	if err := m.Load(ctx, dir); err != nil {
+	if err := m.Load(dir, runner); err != nil {
 		t.Fatal(err)
 	}
-	s := m.GetSession(adapter.Space{ID: "42"}, nil)
-	s.Summary = "旧摘要"
-	s.AppendMessage(fantasy.NewUserMessage("待总结原文"))
-	s.summarizing = true
+	started := make(chan struct{}, 2)
+	for _, id := range []string{"running", "queued"} {
+		s := m.GetSession(adapter.Space{ID: id}, nil)
+		s.Agent = blockingSummary{started: started}
+		s.Summary = "旧摘要"
+		s.AppendMessage(fantasy.NewUserMessage("待总结原文"), fantasy.NewUserMessage("最新消息"))
+		s.MaybeSummarize("系统提示", nil)
+		if id == "running" {
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("摘要未启动")
+			}
+		}
+	}
 	cancel()
-	s.summarize(fixedSummary{}, "", s.Summary, s.GetMessage(), 0, nil)
+	runner.StopAndWait()
+	if len(started) != 0 {
+		t.Fatal("退出后不应为排队的摘要调用模型")
+	}
 	m.Flush()
-	got := loadSessions(t, dir).GetSession(s.Space, nil)
-	if s.summarizing || got.Summary != "旧摘要" || len(got.GetMessage()) != 1 {
-		t.Fatal("退出取消的摘要不应裁掉原文")
+	restored := loadSessions(t, dir)
+	for _, s := range m.sessions {
+		s.MaybeSummarize("系统提示", nil)
+		got := restored.GetSession(s.Space, nil)
+		if s.summarizing || got.Summary != "旧摘要" || len(got.GetMessage()) != 2 {
+			t.Fatalf("退出应保留原文并释放摘要标记，出错会话 %s", s.ID)
+		}
 	}
 }
 
@@ -57,7 +95,7 @@ func TestSessionRestart(t *testing.T) {
 	idle.MsgCountWithoutReply.Add(1)
 	idle.ReceiveEvent(event.Event{Message: fantasy.NewUserMessage("普通群消息")})
 	s.AppendMessage(fantasy.NewUserMessage("旧消息"))
-	s.summarize(fixedSummary{text: "- 我已完成第一步。"}, "", "", s.GetMessage(), 0, nil)
+	s.summarize(t.Context(), fixedSummary{text: "- 我已完成第一步。"}, "", "", s.GetMessage(), 0, nil)
 	restored := loadSessions(t, dir).GetSession(space, nil)
 	if restored.Summary != "- 我已完成第一步。" || len(restored.GetMessage()) != 0 {
 		t.Fatal("后台摘要没有替换原消息快照")

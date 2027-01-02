@@ -12,6 +12,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
@@ -55,6 +56,12 @@ func TestApprovalCommands(t *testing.T) {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
 	synctest.Test(t, func(t *testing.T) {
+		old := executor.GlobalToolTaskManager
+		executor.GlobalToolTaskManager = executor.NewToolTaskManager(background.New(t.Context(), 1))
+		defer func() {
+			executor.GlobalToolTaskManager.Shutdown()
+			executor.GlobalToolTaskManager = old
+		}()
 		group := adapter.Space{Channel: "onebot", From: "group", ID: "42"}
 		private := adapter.Space{Channel: "onebot", From: "user", ID: "1"}
 		a := &approvalAdapter{replies: make(chan approvalReply, 10)}

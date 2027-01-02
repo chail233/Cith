@@ -124,7 +124,7 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatal("长期记忆未关闭")
 	}
 	var restored session.Manager
-	if err := restored.Load(t.Context(), ".cith/sessions"); err != nil {
+	if err := restored.Load(".cith/sessions", nil); err != nil {
 		t.Fatal(err)
 	}
 	s := restored.GetSession(adapter.Space{Channel: "onebot", From: "group", ID: "123"}, nil)

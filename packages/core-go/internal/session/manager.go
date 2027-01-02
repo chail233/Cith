@@ -1,31 +1,30 @@
 package session
 
 import (
-	"context"
 	"maps"
 	"slices"
 	"sync"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 )
 
 var GlobalSessionManager Manager
 
 type Manager struct {
-	lifetime    context.Context
+	summaries   *background.Runner
 	mu          sync.Mutex
 	sessions    map[adapter.Space]*Session
 	snapshotDir string
 	unreadable  map[string]bool
 }
 
-// Flush 在停止接收事件后等待摘要退出，并重试保存最新会话状态。
+// Flush 在事件和摘要停止写入后，重试保存最新会话状态。
 func (m *Manager) Flush() {
 	m.mu.Lock()
 	sessions := slices.Collect(maps.Values(m.sessions))
 	m.mu.Unlock()
 	for _, s := range sessions {
-		s.summaryWG.Wait()
 		s.save()
 	}
 }
@@ -44,7 +43,7 @@ func (m *Manager) GetSession(space adapter.Space, a adapter.Adapter) *Session {
 		m.sessions = make(map[adapter.Space]*Session)
 	}
 	session := NewSession(space, a)
-	session.lifetime = m.lifetime
+	session.summaries = m.summaries
 	if m.snapshotDir != "" {
 		path := snapshotPath(m.snapshotDir, space)
 		if !m.unreadable[path] {

@@ -45,8 +45,7 @@ func Dispatch(ctx context.Context, s *session.Session, e event.Event) (*fantasy.
 		IsAdmin:    e.IsAdmin,
 		SessionID:  s.ID,
 	})
-	ctx = executor.WithTaskNotify(ctx, func(e event.Event) {
-		parent := s.Lifetime()
+	ctx = executor.WithTaskNotify(ctx, func(parent context.Context, e event.Event) {
 		if parent.Err() != nil {
 			e.Wake = false
 		}

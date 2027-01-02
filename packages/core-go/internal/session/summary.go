@@ -29,7 +29,7 @@ const notesPrompt = `
 
 func (s *Session) MaybeSummarize(prompt string, notesTool fantasy.AgentTool) {
 	cfg := config.Get()
-	if s.Lifetime().Err() != nil || cfg == nil || cfg.ChatSummaryThresholdTokens <= 0 {
+	if s.summaries == nil || cfg == nil || cfg.ChatSummaryThresholdTokens <= 0 {
 		return
 	}
 	s.msgLock.Lock()
@@ -47,9 +47,15 @@ func (s *Session) MaybeSummarize(prompt string, notesTool fantasy.AgentTool) {
 	}
 	s.summarizing = true
 	agent, previous, messages := s.Agent, s.Summary, slices.Clone(s.messages[:cut])
-	s.summaryWG.Go(func() {
-		s.summarize(agent, prompt, previous, messages, time.Duration(cfg.LLMTimeout)*time.Millisecond, notesTool)
+	err := s.summaries.Go(func(ctx context.Context) {
+		s.summarize(ctx, agent, prompt, previous, messages, time.Duration(cfg.LLMTimeout)*time.Millisecond, notesTool)
 	})
+	if err != nil {
+		s.summarizing = false
+		if s.summaries.Context().Err() == nil {
+			slog.Warn("提交会话摘要失败", "会话", s.ID, "错误", err)
+		}
+	}
 }
 
 // 按估算 Token 数保留最近约 1/5 的原文，只在用户消息前切分，避免拆开工具调用和回执。
@@ -68,8 +74,16 @@ func findSummaryCut(messages []fantasy.Message, total int) int {
 	return cut
 }
 
-func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapshot []fantasy.Message, timeout time.Duration, notesTool fantasy.AgentTool) {
-	ctx := s.Lifetime()
+func (s *Session) summarize(parent context.Context, agent fantasy.Agent, prompt, previous string, snapshot []fantasy.Message, timeout time.Duration, notesTool fantasy.AgentTool) {
+	defer func() {
+		s.msgLock.Lock()
+		s.summarizing = false
+		s.msgLock.Unlock()
+	}()
+	if parent.Err() != nil {
+		return
+	}
+	ctx := parent
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -97,10 +111,7 @@ func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapsh
 		request.Finish(result.TotalUsage)
 	}
 	// 服务退出时保留待总结的原文，正常的模型超时仍沿用原有裁剪策略。
-	if s.Lifetime().Err() != nil {
-		s.msgLock.Lock()
-		s.summarizing = false
-		s.msgLock.Unlock()
+	if parent.Err() != nil {
 		return
 	}
 
@@ -117,7 +128,7 @@ func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapsh
 		summary = ""
 	} else if strings.TrimSpace(previous) != "" && previous != summary && memory.Ready() {
 		// 写入期间仍允许接收新消息。Gomory 的模型请求使用各自的超时预算。
-		pushErr = memory.Push(s.Lifetime(), s.ID, previous)
+		pushErr = memory.Push(parent, s.ID, previous)
 		if pushErr != nil {
 			slog.Warn("写入长期记忆失败，保留原摘要和待总结消息", "会话", s.ID, "错误", pushErr)
 		}
@@ -126,8 +137,7 @@ func (s *Session) summarize(agent fantasy.Agent, prompt, previous string, snapsh
 	defer s.save()
 	s.msgLock.Lock()
 	defer s.msgLock.Unlock()
-	s.summarizing = false
-	if pushErr != nil || len(s.messages) < len(snapshot) {
+	if parent.Err() != nil || pushErr != nil || len(s.messages) < len(snapshot) {
 		return
 	}
 	// 摘要生成失败时仍丢弃快照前缀，保留期间追加的消息。

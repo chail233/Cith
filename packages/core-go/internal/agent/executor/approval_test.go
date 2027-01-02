@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
@@ -19,7 +20,7 @@ func TestApprovalLifecycle(t *testing.T) {
 	for _, status := range []ApprovalStatus{ApprovalApproved, ApprovalRejected, ApprovalCancelled, ApprovalExpired} {
 		t.Run(string(status), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				m := &GlobalToolTaskManager
+				m := setupToolManager(t)
 				var calls atomic.Int32
 				tc := ToolContext{SessionID: "group:42", UserID: "7"}
 				call := fantasy.ToolCall{ID: "call-1", Name: "test", Input: `{"command":"secret"}`}
@@ -33,7 +34,7 @@ func TestApprovalLifecycle(t *testing.T) {
 				events := make(chan event.Event, 2)
 				requests := make(chan ApprovalRequest, 1)
 				ctx, cancel := context.WithCancel(WithToolContext(t.Context(), tc))
-				ctx = WithTaskNotify(ctx, func(e event.Event) { events <- e })
+				ctx = WithTaskNotify(ctx, func(_ context.Context, e event.Event) { events <- e })
 				ctx = WithApprovalRequest(ctx, func(req ApprovalRequest) error {
 					requests <- req
 					return nil
@@ -106,8 +107,8 @@ func TestApprovalLifecycle(t *testing.T) {
 
 func TestApprovalQueueLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var m ToolTaskManager
-		ctx := WithTaskNotify(t.Context(), func(event.Event) {})
+		m := NewToolTaskManager(background.New(t.Context(), 1))
+		ctx := WithTaskNotify(t.Context(), func(context.Context, event.Event) {})
 		for i := 0; i <= maxPendingApprovals; i++ {
 			job, err := newToolTask(ctx, nil, fantasy.ToolCall{}, PolicyRequireApproval, Ask)
 			if err != nil {

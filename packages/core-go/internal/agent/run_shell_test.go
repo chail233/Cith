@@ -22,6 +22,7 @@ import (
 
 func registeredShell(t *testing.T) fantasy.AgentTool {
 	t.Helper()
+	setupToolManager(t)
 	t.Chdir(t.TempDir())
 	for _, tool := range buildTools(session.NewSession(adapter.Space{}, &testAdapter{})) {
 		if tool.Info().Name == "run_shell" {
@@ -50,7 +51,7 @@ func TestRunShell(t *testing.T) {
 	if info := tool.Info(); !slices.Equal(info.Required, []string{"command"}) || info.Parameters["cwd"] == nil {
 		t.Fatalf("参数定义错误: %+v", info)
 	}
-	ctx := executor.WithTaskNotify(t.Context(), func(event.Event) { t.Error("同步完成不应回调") })
+	ctx := executor.WithTaskNotify(t.Context(), func(context.Context, event.Event) { t.Error("同步完成不应回调") })
 	command := `printf '%s\n' "$BASH_VERSION" "你好 $PWD" | tail -n 1`
 	if runtime.GOOS == "windows" {
 		command = `Write-Output "你好 $PWD" | Select-Object -First 1`
@@ -78,7 +79,7 @@ func TestRunShellReview(t *testing.T) {
 	tool := registeredShell(t)
 	requests := make(chan executor.ApprovalRequest, 1)
 	events := make(chan event.Event, 1)
-	ctx := executor.WithTaskNotify(t.Context(), func(e event.Event) { events <- e })
+	ctx := executor.WithTaskNotify(t.Context(), func(_ context.Context, e event.Event) { events <- e })
 	ctx = executor.WithApprovalRequest(ctx, func(req executor.ApprovalRequest) error {
 		requests <- req
 		return nil
@@ -123,7 +124,7 @@ func TestRunShellApproved(t *testing.T) {
 		command = "python3 -c 'print(12345)'"
 	}
 	events := make(chan event.Event, 1)
-	ctx := executor.WithTaskNotify(t.Context(), func(e event.Event) { events <- e })
+	ctx := executor.WithTaskNotify(t.Context(), func(_ context.Context, e event.Event) { events <- e })
 	ctx = executor.WithApprovalRequest(ctx, func(req executor.ApprovalRequest) error {
 		return executor.GlobalToolTaskManager.Approve(req.TaskID, "owner")
 	})
@@ -148,7 +149,7 @@ func TestRunShellDetach(t *testing.T) {
 	events := make(chan event.Event, 1)
 	detach := make(chan struct{})
 	ctx := executor.WithDetachSignal(t.Context(), detach)
-	ctx = executor.WithTaskNotify(ctx, func(e event.Event) { events <- e })
+	ctx = executor.WithTaskNotify(ctx, func(_ context.Context, e event.Event) { events <- e })
 	close(detach)
 	command := `printf '开头'; printf '长%.0s' {1..20000}; printf '结尾'`
 	if runtime.GOOS == "windows" {
@@ -175,7 +176,7 @@ func TestRunShellCancel(t *testing.T) {
 	events := make(chan event.Event, 1)
 	signal := make(chan struct{})
 	ctx := executor.WithDetachSignal(t.Context(), signal)
-	ctx = executor.WithTaskNotify(ctx, func(e event.Event) { events <- e })
+	ctx = executor.WithTaskNotify(ctx, func(_ context.Context, e event.Event) { events <- e })
 	close(signal)
 	command := "echo started > ready; sleep 30"
 	if runtime.GOOS == "windows" {

@@ -84,7 +84,7 @@ func TestSummaryMemory(t *testing.T) {
 		snapshot := []fantasy.Message{fantasy.NewUserMessage("待总结")}
 		s.AppendMessage(snapshot...)
 		s.summarizing = true
-		s.summarize(fixedSummary{text: text}, "系统提示", s.Summary, snapshot, 0, nil)
+		s.summarize(t.Context(), fixedSummary{text: text}, "系统提示", s.Summary, snapshot, 0, nil)
 	}
 	summarize(previous)
 	summarize(previous)
@@ -105,7 +105,7 @@ func TestSummaryMemory(t *testing.T) {
 	if s.Summary != next || len(s.GetMessage()) != 1 || s.summarizing || calls.Load() != 3 {
 		t.Fatal("写入失败应保留原文和上一版摘要，允许重试")
 	}
-	s.summarize(fixedSummary{text: "- 我正在测试。"}, "系统提示", s.Summary, s.GetMessage(), 0, nil)
+	s.summarize(t.Context(), fixedSummary{text: "- 我正在测试。"}, "系统提示", s.Summary, s.GetMessage(), 0, nil)
 	messages := s.GetMessage()
 	if s.Summary != "- 我正在测试。" || len(messages) != 1 || messages[0].Content[0].(fantasy.TextPart).Text != "写入时收到的消息" {
 		t.Fatal("重试成功后应仅删除被总结的消息")

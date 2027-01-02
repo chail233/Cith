@@ -10,9 +10,19 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
+
+func summarySession(t *testing.T, a adapter.Adapter) *session.Session {
+	t.Helper()
+	var manager session.Manager
+	if err := manager.Load(t.TempDir(), background.New(t.Context(), 1)); err != nil {
+		t.Fatal(err)
+	}
+	return manager.GetSession(adapter.Space{ID: "42"}, a)
+}
 
 type summaryModel struct {
 	testModel
@@ -33,7 +43,7 @@ func (m summaryModel) Generate(_ context.Context, call fantasy.Call) (*fantasy.R
 func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
-		s := session.NewSession(adapter.Space{ID: "42"}, nil)
+		s := summarySession(t, nil)
 		s.Summary = "旧摘要"
 		calls := 0
 		s.Agent = fantasy.NewAgent(summaryModel{generate: func(fantasy.Call) string {
@@ -71,7 +81,7 @@ func TestEmptySummaryDropsOnlySnapshot(t *testing.T) {
 func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
-		s := session.NewSession(adapter.Space{ID: "42"}, nil)
+		s := summarySession(t, nil)
 		s.Summary = "旧摘要"
 		s.Agent = fantasy.NewAgent(summaryModel{err: context.DeadlineExceeded})
 		s.AppendMessage(fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens)), fantasy.NewUserMessage("近期消息"))
@@ -87,7 +97,7 @@ func TestSummaryTimeoutDropsOnlySnapshot(t *testing.T) {
 func TestRunBackgroundSummary(t *testing.T) {
 	loadAgentConfig(t, config.ProviderConfig{Type: "openai", APIKey: "test-key"})
 	synctest.Test(t, func(t *testing.T) {
-		s := session.NewSession(adapter.Space{ID: "42"}, &testAdapter{})
+		s := summarySession(t, &testAdapter{})
 		s.Summary = "旧摘要"
 		s.AppendMessage(
 			fantasy.NewUserMessage(strings.Repeat("旧", config.Get().ChatSummaryThresholdTokens),

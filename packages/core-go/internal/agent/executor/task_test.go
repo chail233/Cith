@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"charm.land/fantasy"
+	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/task"
 )
 
@@ -37,7 +38,7 @@ func TestToolTaskCapturesCallAndContext(t *testing.T) {
 }
 
 func TestToolTaskManager(t *testing.T) {
-	var m ToolTaskManager
+	m := NewToolTaskManager(background.New(t.Context(), 1))
 	tool := fantasy.NewAgentTool("test", "测试", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
 		t.Error("注册或取消待审批任务时不应执行工具")
 		return fantasy.ToolResponse{}, nil
@@ -81,7 +82,7 @@ func TestToolTaskManager(t *testing.T) {
 }
 
 func TestCancelRunningToolTask(t *testing.T) {
-	var m ToolTaskManager
+	m := NewToolTaskManager(background.New(t.Context(), 1))
 	started := make(chan struct{})
 	tool := fantasy.NewAgentTool("wait", "等待取消", func(ctx context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 		close(started)

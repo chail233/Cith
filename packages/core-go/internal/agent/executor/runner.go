@@ -26,9 +26,7 @@ func (m *ToolTaskManager) execute(t *ToolTask) (fantasy.ToolResponse, error) {
 		return fantasy.ToolResponse{}, err
 	}
 
-	ctx, cancel := taskContext()
-	if err := t.task.Start(ctx); err != nil {
-		cancel()
+	if err := m.submit(t); err != nil {
 		m.remove(t.task.ID)
 		m.workers.Done()
 		return fantasy.ToolResponse{}, err
@@ -36,14 +34,13 @@ func (m *ToolTaskManager) execute(t *ToolTask) (fantasy.ToolResponse, error) {
 
 	select {
 	case <-t.task.Done():
-		cancel()
 		m.remove(t.task.ID)
 		m.workers.Done()
 		return t.task.Wait()
 	case <-t.detach:
 	}
 
-	go m.notifyWhenDone(t, cancel)
+	go m.notifyWhenDone(t)
 	data, _ := json.Marshal(map[string]string{
 		"taskId":  t.task.ID,
 		"status":  string(task.Running),
@@ -52,11 +49,28 @@ func (m *ToolTaskManager) execute(t *ToolTask) (fantasy.ToolResponse, error) {
 	return fantasy.NewTextResponse(string(data)), nil
 }
 
-func taskContext() (context.Context, context.CancelFunc) {
+// submit 从放行时开始计时，排队也计入超时。完成通知在池外等待，避免回调唤醒
+// Agent 后再次调用工具时占用当前工具的执行位置。
+func (m *ToolTaskManager) submit(t *ToolTask) error {
+	ctx := m.runner.Context()
+	var cancel context.CancelFunc
 	if cfg := config.Get(); cfg != nil && cfg.ToolTimeout > 0 {
-		return context.WithTimeout(context.Background(), time.Duration(cfg.ToolTimeout)*time.Millisecond)
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.ToolTimeout)*time.Millisecond)
+	} else {
+		cancel = func() {}
 	}
-	return context.Background(), func() {}
+	stop := context.AfterFunc(ctx, func() { t.task.CancelPending(ctx.Err()) })
+	err := m.runner.Go(func(_ context.Context) {
+		defer cancel()
+		stop()
+		t.task.Run(ctx)
+	})
+	if err != nil {
+		stop()
+		cancel()
+		t.task.Cancel()
+	}
+	return err
 }
 
 func (m *ToolTaskManager) remove(id string) {
@@ -65,12 +79,9 @@ func (m *ToolTaskManager) remove(id string) {
 	delete(m.tasks, id)
 }
 
-func (m *ToolTaskManager) notifyWhenDone(t *ToolTask, cancel context.CancelFunc) {
+func (m *ToolTaskManager) notifyWhenDone(t *ToolTask) {
 	defer m.workers.Done()
 	result, err := t.task.Wait()
-	if cancel != nil {
-		cancel()
-	}
 	id := t.task.ID
 	time.AfterFunc(taskRetention, func() { m.remove(id) })
 	notify := t.notify
@@ -83,7 +94,7 @@ func (m *ToolTaskManager) notifyWhenDone(t *ToolTask, cancel context.CancelFunc)
 			slog.Error("后台工具完成回调异常", "任务", id, "错误", v)
 		}
 	}()
-	notify(t.resultEvent(result, err))
+	notify(m.runner.Context(), t.resultEvent(result, err))
 }
 
 func (t *ToolTask) resultEvent(result fantasy.ToolResponse, err error) event.Event {
