@@ -30,16 +30,18 @@ const (
 )
 
 type Server struct {
-	workers  sync.WaitGroup
-	pipeline adapter.Pipeline
-	occupied atomic.Bool
-	conn     atomic.Pointer[websocket.Conn]
-	readyMu  sync.Mutex
-	ready    chan struct{}
+	workers   sync.WaitGroup
+	pipeline  adapter.Pipeline
+	occupied  atomic.Bool
+	conn      atomic.Pointer[websocket.Conn]
+	readyMu   sync.Mutex
+	ready     chan struct{}
+	pendingMu sync.Mutex
+	pending   map[string]chan *ActionResponse
 }
 
 func NewServer(pipeline adapter.Pipeline) *Server {
-	return &Server{pipeline: pipeline}
+	return &Server{pipeline: pipeline, pending: make(map[string]chan *ActionResponse)}
 }
 
 // WaitConnected 让主动唤醒等待客户端连接，多个等待者共用一次连接通知。
@@ -177,7 +179,7 @@ func (server *Server) handleWs(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 	defer connection.CloseNow()
 	server.conn.Store(connection)
-	defer server.conn.Store(nil)
+	defer server.disconnect()
 	if ctx.Err() != nil {
 		return
 	}
@@ -434,17 +436,5 @@ func (server *Server) handleMetaEvent(data []byte) error {
 		return err
 	}
 	slog.Debug("收到 OneBot 元事件", "类型", event.MetaEventType)
-	return nil
-}
-
-func (server *Server) handleResponse(data []byte) error {
-	var response ActionResponse
-	if err := json.Unmarshal(data, &response); err != nil {
-		return err
-	}
-	if response.Status == "" {
-		return fmt.Errorf("缺少事件类型或动作状态")
-	}
-	slog.Debug("收到 OneBot 动作回执", "状态", response.Status, "返回码", response.RetCode)
 	return nil
 }
