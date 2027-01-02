@@ -70,7 +70,7 @@ func (server *Server) Start(parent context.Context) error {
 	mux := http.NewServeMux()
 	ctx, cancel := context.WithCancel(parent)
 	mux.HandleFunc(path, server.handler(ctx))
-	httpServer := &http.Server{Addr: ":" + strconv.Itoa(cfg.OnebotPort), Handler: mux}
+	httpServer := &http.Server{Addr: ":" + strconv.Itoa(cfg.OneBot.WSPort), Handler: mux}
 	done := make(chan struct{})
 	context.AfterFunc(ctx, func() {
 		defer close(done)
@@ -82,7 +82,7 @@ func (server *Server) Start(parent context.Context) error {
 			_ = conn.Close(websocket.StatusGoingAway, "服务正在退出")
 		}
 	})
-	slog.Info("正在启动 OneBot 服务", "端口", cfg.OnebotPort)
+	slog.Info("正在启动 OneBot 服务", "端口", cfg.OneBot.WSPort)
 	err := httpServer.ListenAndServe()
 	cancel()
 	<-done
@@ -155,7 +155,7 @@ func (server *Server) handleWs(ctx context.Context, w http.ResponseWriter, r *ht
 		http.Error(w, "尚未加载 OneBot 配置", http.StatusServiceUnavailable)
 		return
 	}
-	if !authorized(r, cfg.Token) {
+	if !authorized(r, cfg.OneBot.Token) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "OneBot 鉴权失败", http.StatusUnauthorized)
 		slog.Warn("OneBot 握手鉴权失败，已拒绝连接", "来源", r.RemoteAddr)
@@ -273,9 +273,9 @@ func (server *Server) handleChatMessage(ctx context.Context, data []byte) error 
 		cfg := config.Get()
 		var members map[string]string
 		if cfg != nil {
-			members = cfg.Members
+			members = cfg.OneBot.Members
 		}
-		prepareImages(ctx, space, message, cfg != nil && cfg.IsTarget(space.From, space.ID))
+		prepareImages(ctx, space, message, cfg != nil && cfg.OneBot.IsTarget(space.From, space.ID))
 		content, err := modelMessageJSON(normal, event.Time, members)
 		if err != nil {
 			slog.Error("序列化 OneBot 模型消息失败", "错误", err)

@@ -81,7 +81,7 @@ func TestVisionRouting(t *testing.T) {
 		{false, `,"vision":{"provider":"test","model":"reader"}`, "第 3 行"},
 		{true, `,"vision":{"provider":"test","model":"reader"}`, "image/png"},
 	} {
-		cfg := fmt.Sprintf(`{"owner":["42"],"targetUserId":[],"providers":{"test":{"type":"openai-compatible","baseUrl":%q}},"models":{"chat":{"provider":"test","model":"chat","vision":%t}%s}}`, ts.URL, tc.native, tc.extra)
+		cfg := fmt.Sprintf(`{"onebot":{"owner":["42"],"targetUserId":[]},"providers":{"test":{"type":"openai-compatible","baseUrl":%q}},"models":{"chat":{"provider":"test","model":"chat","vision":%t}%s}}`, ts.URL, tc.native, tc.extra)
 		if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
 			t.Fatal("加载配置失败", err)
 		}

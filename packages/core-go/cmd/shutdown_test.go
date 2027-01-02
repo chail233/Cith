@@ -61,7 +61,7 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	data := fmt.Sprintf(`{"owner":["42"],"targetGroupId":["123"],"wsPort":%d,"selfId":"99","llmTimeout":60000,
+	data := fmt.Sprintf(`{"onebot":{"owner":["42"],"targetGroupId":["123"],"wsPort":%d},"llmTimeout":60000,
  "providers":{"local":{"type":"openai-compatible","baseUrl":"%s/v1"}},
  "models":{"chat":{"provider":"local","model":"test"}}}`, port, model.URL)
 	if err := os.WriteFile("test.json", []byte(data), 0600); err != nil {

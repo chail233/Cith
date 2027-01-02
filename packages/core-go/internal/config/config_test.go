@@ -19,22 +19,32 @@ func TestFirstRunConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.Owner) == 0 || cfg.Models["chat"].Provider == "" {
+	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.OneBot.Owner) == 0 || cfg.Models["chat"].Provider == "" {
 		t.Fatal("默认配置模板缺少管理员或聊天模型")
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OnebotPort != defaultOnebotPort || cfg.Web.Port != defaultWebPort ||
+	for _, key := range []string{"desktopPort", "desktopMarkdown", "wechatStorageDir", "enableOnebot", "enableWechat", "web", "selfId", "toolOutput", "toolChainConvergeRounds"} {
+		if _, ok := fields[key]; ok {
+			t.Errorf("模板不应包含已移除的配置项 %s", key)
+		}
+	}
+	for _, key := range []string{"wsPort", "token", "owner", "members", "targetGroupId", "targetUserId", "enableProactiveChat", "proactiveChatLimit"} {
+		if _, ok := fields[key]; ok {
+			t.Errorf("OneBot 配置项 %s 不应出现在顶层", key)
+		}
+	}
+	if cfg.OneBot.WSPort != defaultOnebotPort || cfg.OneBot.EnableProactiveChat != defaultEnableProactiveChat ||
+		cfg.OneBot.ProactiveChatLimit != defaultProactiveChatLimit || cfg.OneBot.Token == "" ||
 		cfg.ToolTimeout != defaultToolTimeout || cfg.ShellGate != defaultShellGate ||
-		cfg.ContextBudgetTokens != defaultContextBudgetTokens || cfg.EnableWechat != defaultEnableWechat ||
-		string(fields["desktopMarkdown"]) != "false" || string(fields["toolOutput"]) != "false" ||
-		string(fields["members"]) != "{}" || string(fields["mcpServers"]) != "[]" {
+		cfg.ContextBudgetTokens != defaultContextBudgetTokens ||
+		cfg.OneBot.Members == nil || string(fields["mcpServers"]) != "[]" {
 		t.Fatalf("模板缺少配置项或默认值错误：%s", data)
 	}
-	cfg.Owner = []string{"42"}
-	cfg.TargetUserID = []string{"42"}
+	cfg.OneBot.Owner = []string{"42"}
+	cfg.OneBot.TargetUserID = []string{"42"}
 	chat := cfg.Models["chat"]
 	provider := cfg.Providers[chat.Provider]
 	provider.APIKey = "test-key"
@@ -77,25 +87,26 @@ func TestLoadConfig(t *testing.T) {
 	const base = `{
 		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
 		"models":{"chat":{"provider":"local","model":"test"}},
-		"targetUserId":[],`
+		"onebot":{"targetUserId":[],`
 	if err := os.Mkdir(".cith", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(".cith/config.json", base+`"owner":["9007199254740993"]}`)
-	write("custom.json", base+`"owner":["alice","42"],"enableOnebot":false,"wsPort":0,"toolTimeout":0,"web":{"port":9000}}`)
+	write(".cith/config.json", base+`"owner":["9007199254740993"]}}`)
+	write("custom.json", base+`"owner":["alice","42"],"wsPort":2145,"enableProactiveChat":false,"proactiveChatLimit":0},"toolTimeout":0}`)
 	cfg := LoadConfig("custom.json")
-	if cfg == nil || !slices.Equal(cfg.Owner, []string{"alice", "42"}) || cfg.EnableOnebot ||
-		cfg.ToolTimeout != 0 || cfg.Web.Port != 9000 || cfg.Web.Path != "/api/v1/ws" {
+	if cfg == nil || !slices.Equal(cfg.OneBot.Owner, []string{"alice", "42"}) ||
+		cfg.ToolTimeout != 0 || cfg.OneBot.WSPort != 2145 || cfg.OneBot.EnableProactiveChat || cfg.OneBot.ProactiveChatLimit != 0 {
 		t.Fatal("指定路径、配置覆盖或默认值错误")
 	}
 	if Get() != cfg {
 		t.Fatal("加载成功后未发布配置")
 	}
 	reloaded := LoadConfig("")
-	if reloaded == nil || reloaded.Owner[0] != "9007199254740993" {
+	if reloaded == nil || reloaded.OneBot.Owner[0] != "9007199254740993" ||
+		!reloaded.OneBot.EnableProactiveChat || reloaded.OneBot.ProactiveChatLimit != defaultProactiveChatLimit {
 		t.Fatal("工作目录默认路径或字符串 ID 解析错误")
 	}
-	if Get() != reloaded || cfg.Owner[0] != "alice" {
+	if Get() != reloaded || cfg.OneBot.Owner[0] != "alice" {
 		t.Fatal("重新加载应替换配置并保留旧快照的内容")
 	}
 	path := filepath.Join(t.TempDir(), "invalid.json")
@@ -103,12 +114,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatal("指定文件缺失时应加载失败并保留当前配置")
 	}
 	for _, data := range []string{
-		`{`, `null`, base + `"owner":1}`, base + `"owner":"alice"}`, base + `"owner":["alice",42]}`,
-		base + `"owner":["your_owner_qq"]}`,
-		base + `"owner":["1"],"wsPort":2145}`, base + `"owner":["1"],"wsPort":65536}`,
-		base + `"owner":["1"],"shellGate":"invalid"}`, base + `"owner":["1"],"toolTimeout":-1}`,
-		base + `"owner":["1"],"targetGroupId":null}`,
-		`{"owner":["1"],"targetUserId":[],"aiApiKey":"test","chatModel":"test","llmApiUrl":"https://example.com/v1"}`,
+		`{`, `null`, base + `"owner":1}}`, base + `"owner":"alice"}}`, base + `"owner":["alice",42]}}`,
+		base + `"owner":["your_owner_qq"]}}`,
+		base + `"owner":["1"],"wsPort":0}}`, base + `"owner":["1"],"wsPort":65536}}`,
+		base + `"owner":["1"]},"shellGate":"invalid"}`, base + `"owner":["1"]},"toolTimeout":-1}`,
+		base + `"owner":["1"],"targetGroupId":null}}`,
+		`{"onebot":{"owner":["1"],"targetUserId":[]},"aiApiKey":"test","chatModel":"test","llmApiUrl":"https://example.com/v1"}`,
 	} {
 		write(path, data)
 		if LoadConfig(path) != nil {
@@ -127,7 +138,7 @@ func TestLoadConfig(t *testing.T) {
 func TestLoadModelBindings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	data := `{
-		"owner": ["1"], "targetUserId": [],
+		"onebot": {"owner": ["1"], "targetUserId": []},
 		"providers": {
 			"cloud": {"type":"anthropic","apiKey":"test-key"},
 			"local": {"type":"openai-compatible","baseUrl":"http://localhost:11434/v1"}
@@ -135,7 +146,6 @@ func TestLoadModelBindings(t *testing.T) {
 		"models": {
 			"chat": {"provider":"cloud","model":"chat-model"},
 			"vision": {"provider":"cloud","model":"vision-model"},
-			"guard": {"provider":"local","model":"guard-model"},
 			"gomory": {"provider":"local","model":"memory-model"}
 		}
 	}`
@@ -148,9 +158,26 @@ func TestLoadModelBindings(t *testing.T) {
 	}
 	if cfg.Models["chat"].Provider != cfg.Models["vision"].Provider ||
 		cfg.Providers[cfg.Models["chat"].Provider].APIKey != "test-key" ||
-		cfg.Providers[cfg.Models["guard"].Provider].BaseURL != "http://localhost:11434/v1" ||
+		cfg.Providers[cfg.Models["gomory"].Provider].BaseURL != "http://localhost:11434/v1" ||
 		cfg.Models["gomory"].Model != "memory-model" {
 		t.Fatal("模型用途与提供商映射错误")
+	}
+}
+
+func TestRemovedGuardModel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data := `{"onebot":{"owner":["1"],"targetUserId":[]},
+		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},
+		"models":{"chat":{"provider":"local","model":"test"},"guard":{"provider":"missing"}}}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := LoadConfig(path)
+	if cfg == nil {
+		t.Fatal("已移除的模型用途不应影响配置加载")
+	}
+	if _, ok := cfg.Models["guard"]; ok {
+		t.Fatal("已移除的模型用途不应出现在运行配置中")
 	}
 }
 
@@ -168,7 +195,7 @@ func TestInvalidModelBindings(t *testing.T) {
 		{"无效地址", ProviderConfig{Type: "openai-compatible", BaseURL: "file:///test"}, map[string]ModelConfig{"chat": chat}},
 		{"缺少密钥", ProviderConfig{Type: "openai"}, map[string]ModelConfig{"chat": chat}},
 		{"缺少模型名", local, map[string]ModelConfig{"chat": {Provider: "local"}}},
-		{"引用未知提供商", local, map[string]ModelConfig{"chat": chat, "guard": {Provider: "missing", Model: "test"}}},
+		{"引用未知提供商", local, map[string]ModelConfig{"chat": chat, "vision": {Provider: "missing", Model: "test"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := Config{Providers: map[string]ProviderConfig{"local": tc.provider}, Models: tc.models}

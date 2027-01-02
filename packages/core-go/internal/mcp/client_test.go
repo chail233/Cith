@@ -20,9 +20,10 @@ import (
 func loadConfig(t *testing.T, servers ...config.MCPServerConfig) {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{
-		"owner": []string{"42"}, "targetUserId": []string{}, "mcpServers": servers,
-		"providers": map[string]config.ProviderConfig{"test": {Type: "openai", APIKey: "test-key"}},
-		"models":    map[string]config.ModelConfig{"chat": {Provider: "test", Model: "test"}},
+		"onebot":     map[string]any{"owner": []string{"42"}, "targetUserId": []string{}},
+		"mcpServers": servers,
+		"providers":  map[string]config.ProviderConfig{"test": {Type: "openai", APIKey: "test-key"}},
+		"models":     map[string]config.ModelConfig{"chat": {Provider: "test", Model: "test"}},
 	})
 	if err != nil {
 		t.Fatal(err)

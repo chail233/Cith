@@ -28,8 +28,7 @@ func newTestServer(t *testing.T, token string) *Server {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "config.json")
 	data := fmt.Sprintf(`{
-		"token":%q,
-		"owner":["1"], "targetUserId":[], "targetGroupId":["123"],
+		"onebot":{"token":%q,"owner":["1"], "targetUserId":[], "targetGroupId":["123"]},
 		"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
 		"models":{"chat":{"provider":"local","model":"test"}}
 	}`, token)
@@ -40,6 +39,21 @@ func newTestServer(t *testing.T, token string) *Server {
 		t.Fatal("加载 OneBot 测试配置失败")
 	}
 	return NewServer(pipeline.NewPipeline())
+}
+
+func TestOneBotChannelIsolation(t *testing.T) {
+	server := newTestServer(t, "")
+	space := adapter.Space{Channel: Channel, From: "user", ID: "1"}
+	if access := server.ResolveAccess(space, "1", "昵称"); !access.IsTarget || !access.IsAdmin {
+		t.Fatal("OneBot 管理员应能访问自己的会话")
+	}
+	space.Channel = "other"
+	if access := server.ResolveAccess(space, "1", "昵称"); access.IsAdmin || access.IsTarget {
+		t.Fatal("其他通道的相同 ID 不应获得 OneBot 的访问权限")
+	}
+	if server.DecideChat(adapter.NormalEvent{Space: space}, adapter.ChatState{}) != adapter.RecordOnly {
+		t.Fatal("其他通道的私聊不应使用 OneBot 的回复规则")
+	}
 }
 
 func TestHelpReply(t *testing.T) {

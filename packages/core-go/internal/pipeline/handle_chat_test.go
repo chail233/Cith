@@ -15,6 +15,48 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
+type customChatAdapter struct{ adapter.Adapter }
+
+func (customChatAdapter) ResolveAccess(adapter.Space, string, string) adapter.Access {
+	return adapter.Access{SenderName: "访客", IsTarget: true}
+}
+
+func (customChatAdapter) DecideChat(event adapter.NormalEvent, state adapter.ChatState) adapter.ChatDecision {
+	if event.UserID == "1" && state.MsgCountWithoutReply == 2 {
+		return adapter.WakeAgent
+	}
+	return adapter.RecordOnly
+}
+
+func TestAdapterChatDecision(t *testing.T) {
+	// 同一用户 ID 和提及消息在另一通道不应套用 OneBot 的管理员和强制回复规则。
+	space := adapter.Space{Channel: "custom", From: "user", ID: t.TempDir()}
+	e := adapter.NormalEvent{
+		Adapter: customChatAdapter{}, Space: space, UserID: "1",
+		Message:     []adapter.MessageSegment{{Type: "mention", Data: map[string]any{"isSelf": true}}},
+		MessageJSON: "你好",
+	}
+	pipe := NewPipeline()
+	ctx := pipe.buildContext(e)
+	if ctx.IsAdmin || !ctx.IsTarget || ctx.SenderName != "访客" {
+		t.Fatal("应使用当前适配器提供的身份和访问权限")
+	}
+	s := session.GlobalSessionManager.GetSession(space, e.Adapter)
+	s.Running = true
+	defer s.AbortRun()
+	pipe.Run(t.Context(), e)
+	if s.MsgCountWithoutReply.Load() != 1 {
+		t.Fatal("第一条消息应参与当前通道的主动聊天计数")
+	}
+	pipe.Run(t.Context(), e)
+	if !s.NextStream() {
+		t.Fatal("达到当前通道阈值后应唤醒")
+	}
+	if _, _, needReply, _ := s.PrepareMessages(); needReply {
+		t.Fatal("主动唤醒不应强制回复")
+	}
+}
+
 func TestHandleChatWake(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, tc := range []struct {
@@ -25,15 +67,17 @@ func TestHandleChatWake(t *testing.T) {
 	}{
 		{"私聊", "user", false, false, 20, 1, true, true},
 		{"群聊提及自己", "group", true, false, 20, 1, true, true},
+		{"群聊提及优先于主动唤醒", "group", true, true, 1, 1, true, true},
 		{"未达阈值", "group", false, true, 2, 1, false, false},
 		{"达到阈值", "group", false, true, 2, 2, true, false},
+		{"超过阈值", "group", false, true, 2, 3, true, false},
 		{"关闭主动聊天", "group", false, false, 1, 2, false, false},
 		{"零阈值", "group", false, true, 0, 1, false, false},
 		{"负阈值", "group", false, true, -1, 1, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := fmt.Sprintf(`{
-				"owner":["1"], "targetGroupId":[], "enableProactiveChat":%t, "proactiveChatLimit":%d,
+				"onebot":{"owner":["1"], "targetGroupId":[], "enableProactiveChat":%t, "proactiveChatLimit":%d},
 				"providers":{"test":{"type":"openai","apiKey":"test-key"}},
 				"models":{"chat":{"provider":"test","model":"test"}}
 			}`, tc.enabled, tc.limit)
@@ -44,6 +88,7 @@ func TestHandleChatWake(t *testing.T) {
 				t.Fatal("加载测试配置失败")
 			}
 			ctx := Context{NormalEvent: adapter.NormalEvent{
+				Adapter:     onebot.NewServer(nil),
 				Space:       adapter.Space{Channel: "onebot", From: tc.from, ID: t.TempDir()},
 				MessageJSON: "你好",
 			}}
@@ -56,6 +101,9 @@ func TestHandleChatWake(t *testing.T) {
 			defer s.AbortRun()
 			for range tc.count {
 				handleChat(t.Context(), &ctx)
+			}
+			if got := int(s.MsgCountWithoutReply.Load()); got != tc.count {
+				t.Fatalf("运行期间收到的消息数为 %d，期望 %d", got, tc.count)
 			}
 			wake := s.NextStream()
 			messages, _, needReply, _ := s.PrepareMessages()
@@ -116,7 +164,7 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 	loadConfig := func(kind string) {
 		t.Helper()
 		data := fmt.Sprintf(`{
-			"owner":["1"], "targetGroupId":[], "llmTimeout":5000,
+			"onebot":{"owner":["1"], "targetGroupId":[]}, "llmTimeout":5000,
 			"providers":{"test":{"type":%q,"baseUrl":%q}},
 			"models":{"chat":{"provider":"test","model":"test"}}
 		}`, kind, server.URL+"/v1")

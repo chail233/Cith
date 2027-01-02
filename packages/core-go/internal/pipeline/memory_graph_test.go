@@ -33,7 +33,7 @@ func (a *graphAdapter) SendReply(_ adapter.Space, msg []adapter.MessageSegment) 
 
 func TestMemoryGraphFileLifetime(t *testing.T) {
 	t.Chdir(t.TempDir())
-	cfg := `{"owner":["1"],"targetUserId":[],"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},"models":{"chat":{"provider":"local","model":"test"}}}`
+	cfg := `{"onebot":{"owner":["1"],"targetUserId":[]},"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},"models":{"chat":{"provider":"local","model":"test"}}}`
 	if err := os.WriteFile("config.json", []byte(cfg), 0600); err != nil || config.LoadConfig("config.json") == nil {
 		t.Fatal("加载测试配置失败", err)
 	}

@@ -25,7 +25,7 @@ func loadConfig(t *testing.T, url string, dedicated bool, extra string) {
 		memoryModel = `,"gomory":{"provider":"local","model":"memory-model"}`
 	}
 	data := fmt.Sprintf(`{
-		"owner":["1"],"targetUserId":[],
+		"onebot":{"owner":["1"],"targetUserId":[]},
 		"providers":{"local":{"type":"openai-compatible","baseUrl":%q}},
 		"models":{"chat":{"provider":"local","model":"chat-model"}%s},%s
 	}`, url, memoryModel, extra)

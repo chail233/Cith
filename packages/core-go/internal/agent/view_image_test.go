@@ -19,7 +19,7 @@ import (
 func TestViewImageAfterReply(t *testing.T) {
 	setupToolManager(t)
 	t.Chdir(t.TempDir())
-	cfg := `{"owner":["42"],"targetUserId":[],"providers":{"test":{"type":"openai","apiKey":"test-key"}},"models":{"chat":{"provider":"test","model":"test","vision":true}}}`
+	cfg := `{"onebot":{"owner":["42"],"targetUserId":[]},"providers":{"test":{"type":"openai","apiKey":"test-key"}},"models":{"chat":{"provider":"test","model":"test","vision":true}}}`
 	if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
 		t.Fatal("加载模型配置失败", err)
 	}

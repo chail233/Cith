@@ -26,12 +26,10 @@ func loadAgentConfig(t *testing.T, provider config.ProviderConfig) {
 		}
 	})
 	data, err := json.Marshal(map[string]any{
-		"owner":        []string{"1"},
-		"targetUserId": []string{},
-		"providers":    map[string]config.ProviderConfig{"test": provider},
+		"onebot":    map[string]any{"owner": []string{"1"}, "targetUserId": []string{}},
+		"providers": map[string]config.ProviderConfig{"test": provider},
 		"models": map[string]config.ModelConfig{
-			"chat":  {Provider: "test", Model: "chat-model"},
-			"guard": {Provider: "test", Model: "guard-model"},
+			"chat": {Provider: "test", Model: "chat-model"},
 		},
 		"llmTimeout": 5000,
 	})

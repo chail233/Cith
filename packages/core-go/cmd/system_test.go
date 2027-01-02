@@ -368,7 +368,7 @@ func startCore(t *testing.T, ctx context.Context, modelURL, dir string) *websock
 	port := listener.Addr().(*net.TCPAddr).Port
 	defer listener.Close()
 	cfg := fmt.Sprintf(`{
-		"wsPort":%d,"selfId":"99","owner":["42"],"members":{"42":"小明"},"targetGroupId":["123","456"],
+		"onebot":{"wsPort":%d,"owner":["42"],"members":{"42":"小明"},"targetGroupId":["123","456"]},
 		"chatSummaryThresholdTokens":1,"llmTimeout":5000,
 		"providers":{"local":{"type":"openai-compatible","baseUrl":"%s/v1"}},
 		"models":{"chat":{"provider":"local","model":"test-chat"}}

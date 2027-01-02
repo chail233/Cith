@@ -27,11 +27,11 @@ func (a *wakeAgent) Stream(ctx context.Context, _ fantasy.AgentStreamCall) (*fan
 
 func TestOnFireIdentity(t *testing.T) {
 	t.Chdir(t.TempDir())
-	cfg := `{"owner":["42"],"members":{"42":"小明"},"targetGroupId":["123"],"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},"models":{"chat":{"provider":"local","model":"test"}}}`
+	cfg := `{"onebot":{"owner":["42"],"members":{"42":"小明"},"targetGroupId":["123"]},"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},"models":{"chat":{"provider":"local","model":"test"}}}`
 	if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
 		t.Fatal("加载配置失败", err)
 	}
-	space := adapter.Space{Channel: "test", From: "group", ID: "123", ConversationID: "wake"}
+	space := adapter.Space{Channel: onebot.Channel, From: "group", ID: "123", ConversationID: "wake"}
 	job := scheduler.Job{ID: "test", CreatorID: "42", Space: space, Prompt: "测试唤醒", NextRun: time.Now()}
 	if err := onFire(t.Context(), job); err == nil {
 		t.Fatal("未注册的通道不应唤醒")

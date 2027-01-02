@@ -8,9 +8,31 @@ import (
 
 type Adapter interface {
 	Start(context.Context) error
+	ResolveAccess(space Space, userID, nickName string) Access
+	DecideChat(event NormalEvent, state ChatState) ChatDecision
 	Capabilities() fantasy.ToolInfo
 	SendReply(space Space, message []MessageSegment) error
 }
+
+// Access 由对应通道解析，消息和定时唤醒使用同一套身份、白名单规则。
+type Access struct {
+	SenderName string
+	IsAdmin    bool
+	IsTarget   bool
+}
+
+// ChatState 是供适配器判断是否唤醒的会话快照。
+type ChatState struct {
+	MsgCountWithoutReply int // 自上次 Agent 开始运行以来的聊天消息数，包含当前消息。
+}
+
+type ChatDecision uint8
+
+const (
+	RecordOnly   ChatDecision = iota // 仅记录消息
+	WakeAgent                        // 唤醒 Agent，由它决定是否发言
+	RequireReply                     // 唤醒 Agent 并要求回复
+)
 
 type Pipeline interface {
 	Run(context.Context, NormalEvent)

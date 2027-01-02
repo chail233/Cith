@@ -71,7 +71,7 @@ func TestSummaryMemory(t *testing.T) {
 		fmt.Fprintf(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}]}`, reply)
 	}))
 	defer server.Close()
-	cfg := fmt.Sprintf(`{"owner":["42"],"targetUserId":[],"providers":{"local":{"type":"openai-compatible","baseUrl":%q}},"models":{"chat":{"provider":"local","model":"test"}}}`, server.URL)
+	cfg := fmt.Sprintf(`{"onebot":{"owner":["42"],"targetUserId":[]},"providers":{"local":{"type":"openai-compatible","baseUrl":%q}},"models":{"chat":{"provider":"local","model":"test"}}}`, server.URL)
 	if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
 		t.Fatal("加载配置失败", err)
 	}

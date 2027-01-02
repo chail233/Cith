@@ -52,7 +52,7 @@ func TestMCPTools(t *testing.T) {
 		handler.ServeHTTP(w, r)
 	}))
 	defer ts.Close()
-	cfg := fmt.Sprintf(`{"owner":["42"],"targetUserId":[],
+	cfg := fmt.Sprintf(`{"onebot":{"owner":["42"],"targetUserId":[]},
 		"providers":{"test":{"type":"openai","apiKey":"test-key"}},
 		"models":{"chat":{"provider":"test","model":"test"}},
 		"mcpServers":[{"name":"docs","description":"查询项目文档","transport":"http","url":%q,

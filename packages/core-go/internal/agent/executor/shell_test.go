@@ -38,7 +38,7 @@ func TestShellGate(t *testing.T) {
 	call := fantasy.ToolCall{Name: "run_shell", Input: `{"command":"git reset --hard"}`}
 	for _, gate := range []string{"guard", "open"} {
 		data := fmt.Sprintf(`{
-			"shellGate":%q, "owner":["1"], "targetUserId":[],
+			"shellGate":%q, "onebot":{"owner":["1"], "targetUserId":[]},
 			"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost:8081/v1"}},
 			"models":{"chat":{"provider":"local","model":"test"}}
 		}`, gate)

@@ -10,6 +10,7 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
+	"github.com/chail233/Cith/packages/core-go/internal/adapter/onebot"
 	"github.com/chail233/Cith/packages/core-go/internal/agent"
 	"github.com/chail233/Cith/packages/core-go/internal/agent/executor"
 	"github.com/chail233/Cith/packages/core-go/internal/background"
@@ -49,7 +50,7 @@ func (a approvalAgent) Stream(ctx context.Context, call fantasy.AgentStreamCall)
 
 func TestApprovalCommands(t *testing.T) {
 	t.Chdir(t.TempDir())
-	data := `{"owner":["1"],"targetGroupId":["42"],"targetUserId":["99"],
+	data := `{"onebot":{"owner":["1"],"targetGroupId":["42"],"targetUserId":["99"]},
 		"providers":{"test":{"type":"openai","apiKey":"test"}},
 		"models":{"chat":{"provider":"test","model":"test"}}}`
 	if err := os.WriteFile("config.json", []byte(data), 0600); err != nil || config.LoadConfig("config.json") == nil {
@@ -64,7 +65,7 @@ func TestApprovalCommands(t *testing.T) {
 		}()
 		group := adapter.Space{Channel: "onebot", From: "group", ID: "42"}
 		private := adapter.Space{Channel: "onebot", From: "user", ID: "1"}
-		a := &approvalAdapter{replies: make(chan approvalReply, 10)}
+		a := &approvalAdapter{Adapter: onebot.NewServer(nil), replies: make(chan approvalReply, 10)}
 		s := session.NewSession(group, a)
 		var calls atomic.Int32
 		tool := fantasy.NewAgentTool("test", "测试", func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {

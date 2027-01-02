@@ -41,7 +41,7 @@ func (a blockingSummary) Generate(ctx context.Context, _ fantasy.AgentCall) (*fa
 
 func TestShutdownPreservesSummaryInput(t *testing.T) {
 	t.Chdir(t.TempDir())
-	cfg := `{"owner":["42"],"targetUserId":[],"chatSummaryThresholdTokens":1,"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},"models":{"chat":{"provider":"local","model":"test"}}}`
+	cfg := `{"onebot":{"owner":["42"],"targetUserId":[]},"chatSummaryThresholdTokens":1,"providers":{"local":{"type":"openai-compatible","baseUrl":"http://localhost"}},"models":{"chat":{"provider":"local","model":"test"}}}`
 	if err := os.WriteFile("test.json", []byte(cfg), 0600); err != nil || config.LoadConfig("test.json") == nil {
 		t.Fatal("加载配置失败", err)
 	}
