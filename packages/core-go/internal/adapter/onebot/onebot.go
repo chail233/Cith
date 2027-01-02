@@ -101,7 +101,11 @@ func (server *Server) Capabilities() fantasy.ToolInfo {
 		adapter.ImageCap(),
 		adapter.VideoCap(),
 		adapter.FileCap(),
-		adapter.ReplyCap(),
+		adapter.VoiceCap(),
+		mentionCap(),
+		replyCap(),
+		forwardCap(),
+		linkCardCap(),
 	)
 }
 
@@ -110,25 +114,18 @@ func (server *Server) SendReply(space adapter.Space, message []adapter.MessageSe
 	if conn == nil {
 		return fmt.Errorf("OneBot 未连接")
 	}
-	params := map[string]any{}
-	switch space.From {
-	case "user":
-		params["message_type"] = "private"
-		params["user_id"] = space.ID
-	case "group":
-		params["message_type"] = "group"
-		params["group_id"] = space.ID
-	default:
-		return fmt.Errorf("未知的 OneBot 会话类型 %q", space.From)
-	}
-	segments, err := replySegments(message)
+	actions, err := replyActions(space, message)
 	if err != nil {
 		return err
 	}
-	params["message"] = segments
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return wsjson.Write(ctx, conn, map[string]any{"action": "send_msg", "params": params})
+	for _, action := range actions {
+		if err := wsjson.Write(ctx, conn, action); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func authorized(r *http.Request, token string) bool {
