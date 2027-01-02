@@ -96,7 +96,10 @@ func (server *Server) Start(parent context.Context) error {
 func (server *Server) Capabilities() fantasy.ToolInfo {
 	return adapter.ReplyCapabilities(
 		adapter.TextCap(),
+		adapter.ImageCap(),
+		adapter.VideoCap(),
 		adapter.FileCap(),
+		adapter.ReplyCap(),
 	)
 }
 

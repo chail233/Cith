@@ -79,6 +79,22 @@ func ImageCap() fantasy.Schema {
 	return segmentSchema("image", "发送一张图片或表情包。网络链接填 media.uri，本地路径填 media.localPath，二选一", mediaData())
 }
 
+// VideoCap 定义视频段。
+func VideoCap() fantasy.Schema {
+	return segmentSchema("video", "发送一个视频。网络链接填 media.uri，本地路径填 media.localPath，二选一", mediaData())
+}
+
+// ReplyCap 定义引用回复段。
+func ReplyCap() fantasy.Schema {
+	return segmentSchema("reply", "引用当前会话的一条消息。只能放在第一段，后面必须跟上回复内容", fantasy.Schema{
+		Type: "object",
+		Properties: map[string]*fantasy.Schema{
+			"id": {Type: "string", Description: "被引用消息的 messageId，原样填写"},
+		},
+		Required: []string{"id"},
+	})
+}
+
 // FileCap 定义文件段，展示文件名可选。
 func FileCap() fantasy.Schema {
 	data := mediaData()
