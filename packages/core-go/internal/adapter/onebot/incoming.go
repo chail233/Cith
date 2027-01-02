@@ -20,7 +20,7 @@ import (
 
 var attachmentClient = media.NewClient(30 * time.Second)
 
-// incoming 只在一条消息的工作协程内使用。转发节点沿用外层会话的权限和缓存目录。
+// incoming 只在一条消息的工作协程内使用。引用和转发沿用外层会话的权限和缓存目录。
 type incoming struct {
 	server  *Server
 	space   adapter.Space
@@ -43,8 +43,29 @@ func (in *incoming) prepare(ctx context.Context, message []adapter.MessageSegmen
 			message[i].Data = in.attachment(ctx, seg)
 		case "forward":
 			message[i].Data = in.forward(ctx, seg.Data, depth)
+		case "reply":
+			if depth == 0 && in.allowed {
+				in.expandReply(ctx, seg.Data)
+			}
 		}
 	}
+}
+
+func (in *incoming) nestedMessage(ctx context.Context, event MessageEvent, depth int) map[string]any {
+	event.SelfID = in.selfID
+	segments, err := normalizeMessage(event)
+	if err != nil || len(segments) == 0 {
+		return nil
+	}
+	in.prepare(ctx, segments, depth+1)
+	sender := event.Sender
+	if sender.UserID == "" {
+		sender.UserID = event.UserID
+	}
+	return modelMessage(adapter.NormalEvent{
+		MessageID: string(event.MessageID), UserID: string(sender.UserID),
+		NickName: sender.Nickname, Message: segments,
+	}, event.Time, in.members)
 }
 
 type fileResult struct {

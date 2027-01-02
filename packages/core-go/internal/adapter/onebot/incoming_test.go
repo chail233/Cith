@@ -25,21 +25,27 @@ type received chan adapter.NormalEvent
 
 func (c received) Run(_ context.Context, event adapter.NormalEvent) { c <- event }
 
-func TestReceiveAttachments(t *testing.T) {
+func incomingServer(t *testing.T) (context.Context, *Server, *websocket.Conn, received) {
+	t.Helper()
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	server := newTestServer(t, "")
 	events := make(received, 2)
 	server.pipeline = events
 	endpoint := httptest.NewServer(server.handler(ctx))
-	defer endpoint.Close()
+	t.Cleanup(endpoint.Close)
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(endpoint.URL, "http")+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer server.workers.Wait()
-	defer conn.CloseNow()
+	t.Cleanup(server.workers.Wait)
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	return ctx, server, conn, events
+}
+
+func TestReceiveAttachments(t *testing.T) {
+	ctx, server, conn, events := incomingServer(t)
 	send := func(group string) {
 		t.Helper()
 		raw := fmt.Sprintf(`{"post_type":"message","message_type":"group","group_id":%q,"user_id":"2","self_id":"3","message_id":"4","message":[

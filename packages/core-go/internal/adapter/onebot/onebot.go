@@ -373,7 +373,7 @@ func normalizeSegment(kind string, data map[string]any, selfID ID) adapter.Messa
 		kind = "mention"
 		data = map[string]any{"id": id, "isSelf": isSelf, "name": name}
 	case "reply":
-		data["id"] = field("id")
+		data = map[string]any{"id": field("id")}
 	case "image":
 		data = map[string]any{"file": field("file"), "url": field("url"), "alt": field("summary")}
 	case "record", "file", "video":

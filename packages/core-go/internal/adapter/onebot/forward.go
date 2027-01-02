@@ -3,8 +3,6 @@ package onebot
 import (
 	"context"
 	"encoding/json"
-
-	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 )
 
 const (
@@ -57,26 +55,15 @@ func (in *incoming) forward(ctx context.Context, data map[string]any, depth int)
 			}
 		}
 		event := node.MessageEvent
-		event.SelfID = in.selfID
 		if len(event.Message) == 0 {
 			event.Message = node.Content
 		}
-		segments, err := normalizeMessage(event)
-		if err != nil || len(segments) == 0 {
-			continue
+		if event.Sender.Nickname == "" {
+			event.Sender.Nickname = node.Nickname
 		}
-		in.prepare(ctx, segments, depth+1)
-		sender := event.Sender
-		if sender.UserID == "" {
-			sender.UserID = event.UserID
+		if msg := in.nestedMessage(ctx, event, depth); msg != nil {
+			messages = append(messages, msg)
 		}
-		if sender.Nickname == "" {
-			sender.Nickname = node.Nickname
-		}
-		messages = append(messages, modelMessage(adapter.NormalEvent{
-			MessageID: string(event.MessageID), UserID: string(sender.UserID),
-			NickName: sender.Nickname, Message: segments,
-		}, event.Time, in.members))
 	}
 	if len(messages) == 0 {
 		out["error"] = "合并转发不可用"
