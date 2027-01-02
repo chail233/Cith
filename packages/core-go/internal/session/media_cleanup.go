@@ -2,24 +2,21 @@ package session
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 
 	"charm.land/fantasy"
-	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/media"
 )
 
-var imageReference = regexp.MustCompile(regexp.QuoteMeta(config.ImagesDir) + `/[0-9a-f]{64}/[0-9a-f]{64}\.(png|jpeg|gif|webp)`)
-
-// ImageReferences 只扫描路径所在的文本，不序列化图片数据。磁盘清理不持有会话锁。
-func (m *Manager) ImageReferences() map[string]struct{} {
+// MediaReferences 只扫描路径所在的文本，不序列化媒体数据。磁盘清理不持有会话锁。
+func (m *Manager) MediaReferences() map[string]struct{} {
 	m.mu.Lock()
 	sessions := slices.Collect(maps.Values(m.sessions))
 	m.mu.Unlock()
 
 	refs := make(map[string]struct{})
 	collect := func(text string) {
-		for _, ref := range imageReference.FindAllString(text, -1) {
+		for _, ref := range media.References(text) {
 			refs[ref] = struct{}{}
 		}
 	}

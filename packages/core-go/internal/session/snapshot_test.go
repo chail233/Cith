@@ -116,7 +116,7 @@ func TestSessionRestart(t *testing.T) {
 	s.AppendMessage(call, result)
 
 	restarted := loadSessions(t, dir)
-	if _, ok := restarted.ImageReferences()[path]; !ok {
+	if _, ok := restarted.MediaReferences()[path]; !ok {
 		t.Fatal("首次访问前应保护历史中引用的图片")
 	}
 	a := onebot.NewServer(nil)

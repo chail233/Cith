@@ -14,10 +14,11 @@ import (
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
+	"github.com/chail233/Cith/packages/core-go/internal/media"
 	"github.com/chail233/Cith/packages/core-go/internal/vision"
 )
 
-func TestImageCleanup(t *testing.T) {
+func TestMediaCleanup(t *testing.T) {
 	t.Chdir(t.TempDir())
 	synctest.Test(t, func(t *testing.T) {
 		var m Manager
@@ -39,13 +40,26 @@ func TestImageCleanup(t *testing.T) {
 			return ref
 		}
 		const old = 8 * 24 * time.Hour
+		attachment := func(name string) string {
+			t.Helper()
+			ref, err := media.SaveAttachment(s.Space, name, bytes.NewBufferString(name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			stamp := time.Now().Add(-old)
+			if err := os.Chtimes(ref, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			return ref
+		}
+		video, voice, document := attachment("a.mp4"), attachment("b.mp3"), attachment("c.pdf")
 		expired := save(1, old)
 		recent := save(2, 6*24*time.Hour+time.Hour)
 		message := save(3, old)
 		summary := save(4, old)
 		pending := save(5, old)
 		folded := save(6, old)
-		media := save(7, old)
+		mediaRef := save(7, old)
 		call := save(8, old)
 		other := path.Join(path.Dir(expired), "other.png")
 		if err := os.WriteFile(other, []byte("其他文件"), 0600); err != nil {
@@ -55,17 +69,17 @@ func TestImageCleanup(t *testing.T) {
 		if err := os.Chtimes(other, stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
-		s.Summary = "历史图片：" + summary
-		s.AppendMessage(fantasy.NewUserMessage(`{"media":{"localPath":"`+message+`"}}`),
+		s.Summary = "历史图片：" + summary + "，附件：" + document
+		s.AppendMessage(fantasy.NewUserMessage(voice), fantasy.NewUserMessage(`{"media":{"localPath":"`+message+`"}}`),
 			fantasy.Message{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{fantasy.ToolCallPart{Input: `{"path":"` + call + `"}`}}},
 			fantasy.Message{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{
 				fantasy.ToolResultPart{Output: fantasy.ToolResultOutputContentText{Text: "图片来源：" + folded}},
-				fantasy.ToolResultPart{Output: fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Text: "图片来源：" + media}},
+				fantasy.ToolResultPart{Output: fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Text: "图片来源：" + mediaRef}},
 			}})
 		s.ReceiveEvent(event.Event{Wake: true, Message: fantasy.NewUserMessage(pending)})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		go vision.RunCleanup(ctx, m.ImageReferences)
+		go media.RunCleanup(ctx, m.MediaReferences)
 		synctest.Wait()
 		check := func(ref string, exists bool) {
 			t.Helper()
@@ -75,8 +89,11 @@ func TestImageCleanup(t *testing.T) {
 			}
 		}
 		check(expired, false)
+		check(video, false)
+		check(voice, true)
+		check(document, true)
 		check(recent, true)
-		for _, ref := range []string{message, summary, pending, folded, media, call, other} {
+		for _, ref := range []string{message, summary, pending, folded, mediaRef, call, other} {
 			check(ref, true)
 		}
 		s.msgLock.Lock()
@@ -89,6 +106,8 @@ func TestImageCleanup(t *testing.T) {
 		synctest.Wait()
 		check(recent, false)
 		check(summary, false)
+		check(document, false)
+		check(voice, true)
 		check(message, true)
 		check(other, true)
 	})

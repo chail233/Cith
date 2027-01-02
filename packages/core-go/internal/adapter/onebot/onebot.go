@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +20,7 @@ import (
 	"charm.land/fantasy"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/media"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
@@ -34,6 +35,7 @@ type Server struct {
 	pipeline  adapter.Pipeline
 	occupied  atomic.Bool
 	conn      atomic.Pointer[websocket.Conn]
+	localPeer bool // 只由当前连接的读循环访问。
 	readyMu   sync.Mutex
 	ready     chan struct{}
 	pendingMu sync.Mutex
@@ -175,6 +177,10 @@ func (server *Server) handleWs(ctx context.Context, w http.ResponseWriter, r *ht
 		return
 	}
 	defer connection.CloseNow()
+	// RPC 可能在 JSON 中返回完整的 Base64 文件，预留编码和信封开销。
+	connection.SetReadLimit((media.MaxAttachmentBytes+2)/3*4 + (1 << 20))
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	server.localPeer = peer.Addr().Unmap().IsLoopback()
 	server.conn.Store(connection)
 	defer server.disconnect()
 	if ctx.Err() != nil {
@@ -277,20 +283,24 @@ func (server *Server) handleChatMessage(ctx context.Context, data []byte) error 
 		if cfg != nil {
 			members = cfg.OneBot.Members
 		}
-		prepareImages(ctx, space, message, cfg != nil && cfg.OneBot.IsTarget(space.From, space.ID))
-		content, err := modelMessageJSON(normal, event.Time, members)
+		in := incoming{
+			server: server, space: space, selfID: event.SelfID, members: members,
+			allowed: cfg != nil && cfg.OneBot.IsTarget(space.From, space.ID),
+		}
+		in.prepare(ctx, message, 0)
+		content, err := json.Marshal(modelMessage(normal, event.Time, members))
 		if err != nil {
 			slog.Error("序列化 OneBot 模型消息失败", "错误", err)
 			return
 		}
-		normal.MessageJSON = content
+		normal.MessageJSON = string(content)
 		server.pipeline.Run(ctx, normal)
 	})
 	return nil
 }
 
 // 只向模型提供发言信息和归一化消息段，保留 OneBot 原始事件中的发送时间。
-func modelMessageJSON(event adapter.NormalEvent, timestamp int64, members map[string]string) (string, error) {
+func modelMessage(event adapter.NormalEvent, timestamp int64, members map[string]string) map[string]any {
 	for _, seg := range event.Message {
 		if seg.Type == "mention" && seg.Data["name"] == "" {
 			id, _ := seg.Data["id"].(string)
@@ -310,8 +320,7 @@ func modelMessageJSON(event adapter.NormalEvent, timestamp int64, members map[st
 	if event.MessageID != "" {
 		content["messageId"] = event.MessageID
 	}
-	data, err := json.Marshal(content)
-	return string(data), err
+	return content
 }
 
 func normalizeMessage(event MessageEvent) ([]adapter.MessageSegment, error) {
@@ -367,22 +376,16 @@ func normalizeSegment(kind string, data map[string]any, selfID ID) adapter.Messa
 		data["id"] = field("id")
 	case "image":
 		data = map[string]any{"file": field("file"), "url": field("url"), "alt": field("summary")}
-	case "record", "file":
-		data["media"] = map[string]any{"uri": field("url")}
-		switch kind {
-		case "record":
-			kind = "voice"
-			duration, err := strconv.ParseFloat(field("duration"), 64)
-			if err == nil && duration > 0 && !math.IsInf(duration, 1) {
-				data["duration"] = duration
-			} else {
-				delete(data, "duration")
-			}
-		case "file":
-			if field("name") == "" {
-				data["name"] = field("file")
-			}
+	case "record", "file", "video":
+		data = map[string]any{
+			"file": field("file"), "file_id": field("file_id"), "url": field("url"),
+			"name": field("name"), "duration": field("duration"), "file_size": field("file_size"),
 		}
+		if kind == "record" {
+			kind = "voice"
+		}
+	case "forward":
+		data = map[string]any{"id": field("id"), "content": data["content"]}
 	case "share":
 		kind = "link_card"
 		if content := field("content"); content != "" {

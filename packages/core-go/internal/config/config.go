@@ -18,6 +18,7 @@ const (
 	PromptDir         = RootDir + "/prompt"
 	SkillsDir         = RootDir + "/skills"
 	ImagesDir         = RootDir + "/images"
+	AttachmentsDir    = RootDir + "/attachments"
 	DefaultConfigPath = RootDir + "/config.json"
 
 	defaultLLMTimeout                 = 60_000

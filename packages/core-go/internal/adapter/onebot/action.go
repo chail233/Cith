@@ -86,6 +86,7 @@ func (server *Server) handleResponse(data []byte) error {
 		return nil
 	}
 	if result := server.takePending(echo); result != nil {
+		response.localPeer = server.localPeer
 		result <- &response
 	}
 	return nil

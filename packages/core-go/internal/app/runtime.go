@@ -14,12 +14,12 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/background"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/mcp"
+	"github.com/chail233/Cith/packages/core-go/internal/media"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
 	"github.com/chail233/Cith/packages/core-go/internal/notes"
 	"github.com/chail233/Cith/packages/core-go/internal/pipeline"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 	"github.com/chail233/Cith/packages/core-go/internal/skills"
-	"github.com/chail233/Cith/packages/core-go/internal/vision"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -62,7 +62,7 @@ func (r *Runtime) Run(parent context.Context) error {
 
 	startScheduler(ctx, services)
 	services.Go(func() error {
-		vision.RunCleanup(ctx, session.GlobalSessionManager.ImageReferences)
+		media.RunCleanup(ctx, session.GlobalSessionManager.MediaReferences)
 		return nil
 	})
 	services.Go(func() error {

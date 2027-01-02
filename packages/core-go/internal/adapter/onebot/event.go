@@ -122,10 +122,11 @@ type HeartbeatStatus struct {
 }
 
 type ActionResponse struct {
-	Status  string          `json:"status"`
-	RetCode int             `json:"retcode"`
-	Data    json.RawMessage `json:"data"`
-	Echo    json.RawMessage `json:"echo"`
-	Message string          `json:"message"`
-	Wording string          `json:"wording"`
+	localPeer bool
+	Status    string          `json:"status"`
+	RetCode   int             `json:"retcode"`
+	Data      json.RawMessage `json:"data"`
+	Echo      json.RawMessage `json:"echo"`
+	Message   string          `json:"message"`
+	Wording   string          `json:"wording"`
 }
