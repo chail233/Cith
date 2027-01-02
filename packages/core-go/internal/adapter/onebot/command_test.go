@@ -44,7 +44,7 @@ func newTestServer(t *testing.T, token string) *Server {
 
 func TestHelpReply(t *testing.T) {
 	server := newTestServer(t, "")
-	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	httpServer := httptest.NewServer(server.handler(t.Context()))
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -105,7 +105,7 @@ func TestModelSendLocalFile(t *testing.T) {
 	server := newTestServer(t, "")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	httpServer := httptest.NewServer(server.handler(t.Context()))
 	defer httpServer.Close()
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
 	if err != nil {
@@ -152,7 +152,7 @@ func TestMemoryGraphCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer memory.Close()
-	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	httpServer := httptest.NewServer(server.handler(t.Context()))
 	defer httpServer.Close()
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
 	if err != nil {
@@ -203,7 +203,7 @@ func TestSingleClientPerAdapter(t *testing.T) {
 	newEndpoint := func(server *Server) (string, <-chan struct{}) {
 		done := make(chan struct{}, 4)
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			server.handleWs(w, r)
+			server.handleWs(t.Context(), w, r)
 			done <- struct{}{}
 		}))
 		t.Cleanup(s.Close)
@@ -261,7 +261,7 @@ func TestSingleClientPerAdapter(t *testing.T) {
 
 func TestHandshakeAuth(t *testing.T) {
 	server := newTestServer(t, "test-token")
-	endpoint := httptest.NewServer(http.HandlerFunc(server.handleWs))
+	endpoint := httptest.NewServer(server.handler(t.Context()))
 	defer endpoint.Close()
 	url := "ws" + strings.TrimPrefix(endpoint.URL, "http") + path
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

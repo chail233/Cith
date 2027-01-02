@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -9,13 +9,37 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/alitto/pond/v2"
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
 	"github.com/chail233/Cith/packages/core-go/internal/agent"
 	"github.com/chail233/Cith/packages/core-go/internal/config"
 	"github.com/chail233/Cith/packages/core-go/internal/event"
 	"github.com/chail233/Cith/packages/core-go/internal/scheduler"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
+	"golang.org/x/sync/errgroup"
 )
+
+func startScheduler(ctx context.Context, services *errgroup.Group) {
+	const maxConcurrentWakes = 16
+	wakes := pond.NewPool(maxConcurrentWakes, pond.WithContext(ctx))
+	err := scheduler.GlobalScheduler.Start(ctx, func(ctx context.Context, job scheduler.Job) error {
+		return wakes.Go(func() {
+			if err := onFire(ctx, job); err != nil && ctx.Err() == nil {
+				slog.Warn("投递定时任务失败", "任务", job.ID, "错误", err)
+			}
+		})
+	})
+	if err != nil {
+		wakes.StopAndWait()
+		slog.Warn("启动定时调度器失败，将继续运行", "错误", err)
+		return
+	}
+	services.Go(func() error {
+		scheduler.GlobalScheduler.Wait()
+		wakes.StopAndWait()
+		return nil
+	})
+}
 
 func onFire(ctx context.Context, job scheduler.Job) error {
 	if err := ctx.Err(); err != nil {

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -19,7 +20,7 @@ func isPrivateApprovalCommand(ctx *Context) bool {
 	return name == "do-pending" || name == "do-yes" || name == "do-no"
 }
 
-func handlePending(ctx *Context, ids []string) string {
+func handlePending(_ context.Context, ctx *Context, ids []string) string {
 	var details []string
 	for _, t := range executor.GlobalToolTaskManager.ListPending() {
 		if len(ids) > 0 && !slices.Contains(ids, t.ID) {
@@ -43,11 +44,11 @@ func handlePending(ctx *Context, ids []string) string {
 	return ""
 }
 
-func handleApprove(ctx *Context, ids []string) string {
+func handleApprove(_ context.Context, ctx *Context, ids []string) string {
 	return handleApproval(ctx, ids, true)
 }
 
-func handleReject(ctx *Context, ids []string) string {
+func handleReject(_ context.Context, ctx *Context, ids []string) string {
 	return handleApproval(ctx, ids, false)
 }
 

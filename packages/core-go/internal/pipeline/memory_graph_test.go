@@ -43,7 +43,7 @@ func TestMemoryGraphFileLifetime(t *testing.T) {
 	defer memory.Close()
 	a := &graphAdapter{t: t}
 	ctx := Context{NormalEvent: adapter.NormalEvent{Adapter: a, UserID: "1"}, IsAdmin: true}
-	if reply := handleMemoryGraph(&ctx, nil); reply != "" {
+	if reply := handleMemoryGraph(t.Context(), &ctx, nil); reply != "" {
 		t.Fatal(reply)
 	}
 	if _, err := os.Stat(a.path); !os.IsNotExist(err) {

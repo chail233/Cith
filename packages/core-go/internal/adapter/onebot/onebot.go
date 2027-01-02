@@ -30,7 +30,6 @@ const (
 )
 
 type Server struct {
-	ctx      context.Context
 	workers  sync.WaitGroup
 	pipeline adapter.Pipeline
 	occupied atomic.Bool
@@ -40,7 +39,7 @@ type Server struct {
 }
 
 func NewServer(pipeline adapter.Pipeline) *Server {
-	return &Server{pipeline: pipeline, ctx: context.Background()}
+	return &Server{pipeline: pipeline}
 }
 
 // WaitConnected 让主动唤醒等待客户端连接，多个等待者共用一次连接通知。
@@ -69,9 +68,8 @@ func (server *Server) Start(parent context.Context) error {
 		return fmt.Errorf("尚未加载 OneBot 配置")
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc(path, server.handleWs)
 	ctx, cancel := context.WithCancel(parent)
-	server.ctx = ctx
+	mux.HandleFunc(path, server.handler(ctx))
 	httpServer := &http.Server{Addr: ":" + strconv.Itoa(cfg.OnebotPort), Handler: mux}
 	done := make(chan struct{})
 	context.AfterFunc(ctx, func() {
@@ -144,7 +142,12 @@ func authorized(r *http.Request, token string) bool {
 	return subtle.ConstantTimeCompare(given[:], expected[:]) == 1
 }
 
-func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
+// 消息处理沿用服务上下文，单次 WebSocket 断线不取消已接收的消息。
+func (server *Server) handler(ctx context.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { server.handleWs(ctx, w, r) }
+}
+
+func (server *Server) handleWs(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	server.workers.Add(1)
 	defer server.workers.Done()
 	cfg := config.Get()
@@ -172,7 +175,7 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 	defer connection.CloseNow()
 	server.conn.Store(connection)
 	defer server.conn.Store(nil)
-	if server.ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return
 	}
 	server.readyMu.Lock()
@@ -181,12 +184,11 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 		server.ready = nil
 	}
 	server.readyMu.Unlock()
-	ctx := r.Context()
 	slog.Info("OneBot 客户端已连接")
 
 	for {
-		typ, data, err := connection.Read(ctx)
-		if server.ctx.Err() != nil {
+		typ, data, err := connection.Read(r.Context())
+		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
@@ -201,13 +203,13 @@ func (server *Server) handleWs(w http.ResponseWriter, r *http.Request) {
 		if typ != websocket.MessageText {
 			continue
 		}
-		if err := server.handleMessage(data); err != nil {
+		if err := server.handleMessage(ctx, data); err != nil {
 			slog.Warn("处理 OneBot 消息err:", "错误", err)
 		}
 	}
 }
 
-func (server *Server) handleMessage(data []byte) error {
+func (server *Server) handleMessage(ctx context.Context, data []byte) error {
 	var header struct {
 		PostType string `json:"post_type"`
 	}
@@ -217,7 +219,7 @@ func (server *Server) handleMessage(data []byte) error {
 
 	switch header.PostType {
 	case "message":
-		return server.handleChatMessage(data)
+		return server.handleChatMessage(ctx, data)
 	case "notice":
 		return server.handleNotice(data)
 	case "request":
@@ -231,7 +233,7 @@ func (server *Server) handleMessage(data []byte) error {
 	}
 }
 
-func (server *Server) handleChatMessage(data []byte) error {
+func (server *Server) handleChatMessage(ctx context.Context, data []byte) error {
 	var event MessageEvent
 	if err := json.Unmarshal(data, &event); err != nil {
 		return err
@@ -273,14 +275,14 @@ func (server *Server) handleChatMessage(data []byte) error {
 		if cfg != nil {
 			members = cfg.Members
 		}
-		prepareImages(server.ctx, space, message, cfg != nil && cfg.IsTarget(space.From, space.ID))
+		prepareImages(ctx, space, message, cfg != nil && cfg.IsTarget(space.From, space.ID))
 		content, err := modelMessageJSON(normal, event.Time, members)
 		if err != nil {
 			slog.Error("序列化 OneBot 模型消息失败", "错误", err)
 			return
 		}
 		normal.MessageJSON = content
-		server.pipeline.Run(server.ctx, normal)
+		server.pipeline.Run(ctx, normal)
 	})
 	return nil
 }

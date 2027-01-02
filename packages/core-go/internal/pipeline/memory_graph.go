@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -10,7 +11,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
 )
 
-func handleMemoryGraph(ctx *Context, _ []string) string {
+func handleMemoryGraph(parent context.Context, ctx *Context, _ []string) string {
 	dir, err := os.MkdirTemp("", "cith-memory-graph-*")
 	if err != nil {
 		slog.Error("创建记忆图谱临时目录失败", "错误", err)
@@ -18,7 +19,7 @@ func handleMemoryGraph(ctx *Context, _ []string) string {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "memory-graph.html")
-	err = memory.ExportHTML(ctx.runContext(), path)
+	err = memory.ExportHTML(parent, path)
 	if errors.Is(err, memory.ErrNotReady) {
 		return memory.ErrNotReady.Error()
 	}

@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	charm.land/fantasy v0.48.6
+	github.com/alitto/pond/v2 v2.7.3
 	github.com/chail233/agent-command-guard v0.0.0-20261228090548-f45c0df20ab6
 	github.com/chail233/gomory v1.3.2
 	github.com/charmbracelet/openai-go v0.0.0-20260921175203-216db9e71b83
@@ -13,6 +14,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/robfig/cron/v3 v3.0.1
 	golang.org/x/image v0.49.0
+	golang.org/x/sync v0.25.0
 )
 
 require (
@@ -80,7 +82,6 @@ require (
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 	"time"
 
 	"github.com/chail233/Cith/packages/core-go/internal/adapter"
-	"github.com/chail233/Cith/packages/core-go/internal/config"
+	"github.com/chail233/Cith/packages/core-go/internal/app"
 	"github.com/chail233/Cith/packages/core-go/internal/memory"
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 	"github.com/coder/websocket"
@@ -22,14 +23,19 @@ import (
 
 // 在独立进程里关闭全局服务，确保其他测试仍能使用各自的单例。
 func TestGracefulShutdown(t *testing.T) {
-	if flag.Arg(0) != "shutdown" {
+	mode := flag.Arg(0)
+	if mode != "shutdown" && mode != "port-in-use" {
 		exe, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestGracefulShutdown$", "-test.timeout=25s", "--", "shutdown")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("退出测试失败 %v\n%s", err, out)
+		for _, scenario := range []string{"shutdown", "port-in-use"} {
+			t.Run(scenario, func(t *testing.T) {
+				cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestGracefulShutdown$", "-test.timeout=25s", "--", scenario)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("退出测试失败 %v\n%s", err, out)
+				}
+			})
 		}
 		return
 	}
@@ -50,25 +56,34 @@ func TestGracefulShutdown(t *testing.T) {
 		}
 	}))
 	defer model.Close()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	listener.Close()
 	data := fmt.Sprintf(`{"owner":["42"],"targetGroupId":["123"],"wsPort":%d,"selfId":"99","llmTimeout":60000,
  "providers":{"local":{"type":"openai-compatible","baseUrl":"%s/v1"}},
  "models":{"chat":{"provider":"local","model":"test"}}}`, port, model.URL)
 	if err := os.WriteFile("test.json", []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if config.LoadConfig("test.json") == nil {
-		t.Fatal("加载测试配置失败")
+	if mode == "port-in-use" {
+		defer listener.Close()
+		err := app.NewRuntime("test.json").Run(timeout)
+		var op *net.OpError
+		if !errors.As(err, &op) || op.Op != "listen" || timeout.Err() != nil {
+			t.Fatalf("监听失败后应立即退出并返回监听错误，得到 %v", err)
+		}
+		if _, ok := adapter.Get("onebot"); ok || memory.Ready() {
+			t.Fatal("监听失败后未释放适配器或长期记忆")
+		}
+		return
 	}
+	listener.Close()
 	ctx, cancel := context.WithCancel(timeout)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx) }()
+	go func() { done <- app.NewRuntime("test.json").Run(ctx) }()
 	var conn *websocket.Conn
 	for {
 		conn, _, err = websocket.Dial(timeout, fmt.Sprintf("ws://127.0.0.1:%d/onebot/v11/ws", port), nil)

@@ -55,7 +55,7 @@ func TestHandleChatWake(t *testing.T) {
 			s.Running = true
 			defer s.AbortRun()
 			for range tc.count {
-				handleChat(&ctx)
+				handleChat(t.Context(), &ctx)
 			}
 			wake := s.NextStream()
 			messages, _, needReply, _ := s.PrepareMessages()
@@ -105,7 +105,7 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 		}
 		// 第一次工具执行前到达的追问，必须留给下一步回复。
 		if replies.Add(1) == 1 {
-			handleChat(&Context{NormalEvent: adapter.NormalEvent{
+			handleChat(t.Context(), &Context{NormalEvent: adapter.NormalEvent{
 				Adapter: a, Space: space, MessageJSON: messageJSON,
 				Message: []adapter.MessageSegment{{Type: "mention", Data: map[string]any{"isSelf": true}}},
 			}})
@@ -134,7 +134,7 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 		Message: []adapter.MessageSegment{{Type: "text", Data: map[string]any{"text": "你好"}}},
 	}}
 	loadConfig("openai-compatible")
-	handleChat(&ctx)
+	handleChat(t.Context(), &ctx)
 	s := session.GlobalSessionManager.GetSession(space, nil)
 	if s.Adapter != a || s.Agent != nil || ctx.Handled || len(s.GetMessage()) != 1 {
 		t.Fatal("未触发回复时不应创建 Agent")
@@ -143,13 +143,13 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 	ctx.Message = append(ctx.Message, adapter.MessageSegment{Type: "mention", Data: map[string]any{"isSelf": true}})
 	ctx.MessageJSON = messageJSON
 	loadConfig("unknown")
-	handleChat(&ctx)
+	handleChat(t.Context(), &ctx)
 	if s.Agent != nil || s.Running || !s.NeedReply {
 		t.Fatal("创建失败后应释放运行状态并保留回复需求")
 	}
 
 	loadConfig("openai-compatible")
-	handleChat(&ctx)
+	handleChat(t.Context(), &ctx)
 	if !ctx.Handled || s.Agent == nil || s.Running || s.NeedReply {
 		t.Fatal("触发回复时应创建 Agent 并完成运行")
 	}
@@ -158,7 +158,7 @@ func TestHandleChatCreatesAgentOnDemand(t *testing.T) {
 	}
 	first := s.Agent
 	ctx.Handled = false
-	handleChat(&ctx)
+	handleChat(t.Context(), &ctx)
 	if !ctx.Handled || s.Agent != first {
 		t.Fatal("同一会话应复用已有 Agent")
 	}

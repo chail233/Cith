@@ -7,26 +7,25 @@ import (
 )
 
 type Pipeline struct {
-	handlers []func(*Context)
+	handlers []func(context.Context, *Context)
 }
 
 func NewPipeline() Pipeline {
 	return Pipeline{
-		handlers: []func(*Context){handleCommand, handleChat},
+		handlers: []func(context.Context, *Context){handleCommand, handleChat},
 	}
 }
 
 func (p Pipeline) Run(parent context.Context, event adapter.NormalEvent) {
 	ctx := p.buildContext(event)
-	ctx.parent = parent
 	if !ctx.IsTarget {
 		if isPrivateApprovalCommand(&ctx) {
-			handleCommand(&ctx)
+			handleCommand(parent, &ctx)
 		}
 		return
 	}
 	for _, handle := range p.handlers {
-		handle(&ctx)
+		handle(parent, &ctx)
 		if ctx.Handled {
 			break
 		}

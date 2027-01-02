@@ -36,7 +36,7 @@ func TestCommandFallthrough(t *testing.T) {
 		{{Type: "text", Data: map[string]any{"text": 42}}},
 	} {
 		ctx := Context{NormalEvent: adapter.NormalEvent{Message: message}}
-		handleCommand(&ctx)
+		handleCommand(t.Context(), &ctx)
 		if ctx.Handled {
 			t.Errorf("消息应继续分发: %v", message)
 		}

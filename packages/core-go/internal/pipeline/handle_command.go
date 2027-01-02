@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -13,7 +14,7 @@ type command struct {
 	needAdmin   bool
 	description string
 	params      []param
-	handle      func(ctx *Context, args []string) string
+	handle      func(context.Context, *Context, []string) string
 }
 
 type param struct {
@@ -55,7 +56,7 @@ func parseCommand(text string) (name string, args []string, hasPrefix bool) {
 	return parts[0], parts[1:], true
 }
 
-func handleCommand(ctx *Context) {
+func handleCommand(parent context.Context, ctx *Context) {
 	name, args, hasPrefix := parseCommand(extractText(ctx.Message))
 	if !hasPrefix {
 		return
@@ -73,7 +74,7 @@ func handleCommand(ctx *Context) {
 			replyCommand(ctx, "无权限，该指令仅管理员可用")
 			return
 		}
-		replyCommand(ctx, cmd.handle(ctx, args))
+		replyCommand(ctx, cmd.handle(parent, ctx, args))
 		return
 	}
 	// 未注册的指令交给后续处理器。
@@ -90,7 +91,7 @@ func replyCommand(ctx *Context, text string) {
 	}
 }
 
-func handleHelp(ctx *Context, _ []string) string {
+func handleHelp(_ context.Context, ctx *Context, _ []string) string {
 	var lines []string
 	for _, cmd := range commandList() {
 		if cmd.needAdmin && !ctx.IsAdmin {

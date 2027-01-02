@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"log/slog"
 
 	"charm.land/fantasy"
@@ -11,7 +12,7 @@ import (
 	"github.com/chail233/Cith/packages/core-go/internal/session"
 )
 
-func handleChat(ctx *Context) {
+func handleChat(parent context.Context, ctx *Context) {
 	s := session.GlobalSessionManager.GetSession(ctx.Space, ctx.Adapter)
 	cfg := config.Get()
 	needReply := ctx.Space.From == "user" || isSelfMentioned(ctx.Message)
@@ -19,7 +20,7 @@ func handleChat(ctx *Context) {
 	if !needReply && ctx.Space.From == "group" && cfg.EnableProactiveChat && cfg.ProactiveChatLimit > 0 {
 		wake = int(s.MsgCountWithoutReply.Add(1)) >= cfg.ProactiveChatLimit
 	}
-	result, err := agent.Dispatch(ctx.runContext(), s, event.Event{
+	result, err := agent.Dispatch(parent, s, event.Event{
 		Type:       event.UserMessage,
 		Message:    fantasy.NewUserMessage(ctx.MessageJSON),
 		Wake:       wake,
@@ -29,7 +30,7 @@ func handleChat(ctx *Context) {
 		IsAdmin:    ctx.IsAdmin,
 	})
 	if err != nil {
-		if ctx.runContext().Err() == nil {
+		if parent.Err() == nil {
 			slog.Error("Agent 运行出错", "错误", err)
 		}
 		return

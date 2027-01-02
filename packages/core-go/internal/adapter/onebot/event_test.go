@@ -40,7 +40,7 @@ func TestChatMessagePipeline(t *testing.T) {
 		`{"message_type":"private","user_id":42,"message":[]}`,
 	} {
 		// 每条消息的异步回调完成后再检查下一条。
-		if err := server.handleChatMessage([]byte(input)); err != nil {
+		if err := server.handleChatMessage(t.Context(), []byte(input)); err != nil {
 			t.Fatal(err)
 		}
 		server.workers.Wait()
@@ -96,7 +96,7 @@ func TestOneBotImage(t *testing.T) {
 	}
 	for _, group := range []string{"999", "123"} {
 		input := fmt.Sprintf(`{"message_type":"group","group_id":%q,"user_id":42,"message":[{"type":"image","data":{"file":"base64://%s","summary":"截图","media":{"localPath":"injected"}}}]}`, group, base64.StdEncoding.EncodeToString(buf.Bytes()))
-		if err := server.handleChatMessage([]byte(input)); err != nil {
+		if err := server.handleChatMessage(t.Context(), []byte(input)); err != nil {
 			t.Fatal(err)
 		}
 		server.workers.Wait()
@@ -118,7 +118,7 @@ func TestOneBotImage(t *testing.T) {
 func parseAs[T any](t *testing.T, data string) T {
 	t.Helper()
 	var server Server
-	if err := server.handleMessage([]byte(data)); err != nil {
+	if err := server.handleMessage(t.Context(), []byte(data)); err != nil {
 		t.Fatal(err)
 	}
 	var event T
@@ -192,7 +192,7 @@ func TestRejectInvalidMessage(t *testing.T) {
 		`{"status":"ok","retcode":"bad"}`,
 		`{"post_type":"message","user_id":1.5}`,
 	} {
-		if err := server.handleMessage([]byte(data)); err == nil {
+		if err := server.handleMessage(t.Context(), []byte(data)); err == nil {
 			t.Errorf("未拒绝异常消息 %s", data)
 		}
 	}
